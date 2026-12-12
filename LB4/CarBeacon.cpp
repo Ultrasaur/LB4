@@ -1,5 +1,6 @@
 #include "CarBeacon.h"
 #include "StationaryPoints.h"
+#include "CoordinateSearch.h"
 
 #include <cmath>
 #include <iostream>
@@ -13,7 +14,7 @@ double Beacon::getX() const { return coordinate[0]; }
 double Beacon::getY() const { return coordinate[1]; }
 double Beacon::getDistance() const { return measuredDistance; }
 
-Car::Car() : coordinateX(20.0), coordinateY(15.0)
+Car::Car() : coordinateX(20.0), coordinateY(15.0), fallbackCount(0)
 {
     for (int i = 0; i < 3; ++i) beaconIsSet[i] = false;
 }
@@ -47,14 +48,24 @@ bool Car::calculateCoordinates()
             return false;
     }
     CurvePoint2D central;
-    if (!stationaryTracker.findCentralCurvePoint(bx, by, distances, central))
+    if (stationaryTracker.findCentralCurvePoint(bx, by, distances, central))
+    {
+        coordinateX = central.x;
+        coordinateY = central.y;
+        return true;
+    }
+
+    // Explicit fallback agreed for samples whose stationary-point topology
+    // does not yield a reliable open central curve: use the seven-region
+    // minimum search rather than silently dropping the measurement.
+    if (!coordinateSearch(bx, by, distances, coordinateX, coordinateY))
         return false;
-    coordinateX = central.x;
-    coordinateY = central.y;
+    ++fallbackCount;
     return true;
 }
 double Car::getX() const { return coordinateX; }
 double Car::getY() const { return coordinateY; }
+int Car::getFallbackCount() const { return fallbackCount; }
 void Car::printMessage(const std::string& message) const
 {
     std::cout << message << std::endl;
