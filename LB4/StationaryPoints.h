@@ -41,6 +41,7 @@ struct SevenRegionSearchStats
     int nonEmptyRegions;
     int convergedSeeds;
     int convergedOutsideStartRegion;
+    int blockedAtRegionBoundary;
 };
 
 // Experimental alternative: runs the same damped grad(F)=0 solver from one
@@ -50,6 +51,14 @@ bool findStationaryPointsSevenRegion(const double beaconX[3],
                                      const double distances[3],
                                      std::vector<StationaryPoint2D>& points,
                                      SevenRegionSearchStats& stats);
+
+// Same experiment, but every LM line-search segment is constrained to remain
+// inside the geometric region containing its initial seed.
+bool findStationaryPointsSevenRegionConstrained(const double beaconX[3],
+                                                const double beaconY[3],
+                                                const double distances[3],
+                                                std::vector<StationaryPoint2D>& points,
+                                                SevenRegionSearchStats& stats);
 
 // If exactly one local minimum is found, returns that minimum.
 // If several minima are found, traces open curves whose saddle branches
