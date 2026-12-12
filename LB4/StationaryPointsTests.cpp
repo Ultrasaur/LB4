@@ -94,6 +94,34 @@ int main()
         return 5;
     }
 
+    // The curve must pass through the lowest-error saddle, and no other
+    // saddle may be used as a starting point.
+    std::size_t bestSaddle = points.size();
+    int saddleCount = 0;
+    for (std::size_t i = 0; i < points.size(); ++i)
+        if (points[i].eigenvalue1 < 0.0 && points[i].eigenvalue2 > 0.0)
+        {
+            ++saddleCount;
+            if (bestSaddle == points.size() ||
+                points[i].value < points[bestSaddle].value)
+                bestSaddle = i;
+        }
+    if (saddleCount < 2 || bestSaddle == points.size())
+    {
+        std::cerr << "Test data must contain multiple saddles\n";
+        return 12;
+    }
+    bool containsBestSaddle = false;
+    for (std::size_t i = 0; i < curve.size(); ++i)
+        if (distance(curve[i].x, curve[i].y,
+                     points[bestSaddle].x, points[bestSaddle].y) < 1e-8)
+            containsBestSaddle = true;
+    if (!containsBestSaddle)
+    {
+        std::cerr << "Central curve does not pass through the lowest-error saddle\n";
+        return 13;
+    }
+
     // Independently reproduce the agreed inverse-objective weighted target:
     // w_i = 1/(F_i + 1e-9), target = sum(w_i * M_i)/sum(w_i).
     // The returned coordinate must be the nearest projection of that target
