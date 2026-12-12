@@ -27,8 +27,9 @@ bool findStationaryPoints(const double beaconX[3],
                           const double distances[3],
                           std::vector<StationaryPoint2D>& points);
 
-// Warm-started variant for sequential measurements. Previous roots are used
-// as seeds together with a coarser global grid.
+// Warm-started variant for sequential measurements. Every call uses the same
+// dense 17x17 global grid; previous roots and their perturbations are
+// additional seeds, never a substitute for global coverage.
 bool findStationaryPoints(const double beaconX[3],
                           const double beaconY[3],
                           const double distances[3],
@@ -36,9 +37,11 @@ bool findStationaryPoints(const double beaconX[3],
                           const std::vector<StationaryPoint2D>& previous);
 
 // If exactly one local minimum is found, returns that minimum.
-// If several minima are found, traces every open curve whose saddle branches
-// connect distinct minima, computes the inverse-objective weighted mean of all
-// minima, and projects that target onto the nearest constructed curve.
+// If several minima are found, traces open curves whose saddle branches
+// connect distinct minima. For each minimum, F is the sum of squared range
+// residuals and w=1/(F+1e-9). The weighted coordinate mean of all minima is
+// projected onto the nearest constructed curve. With one minimum, that
+// minimum itself is returned.
 bool findCentralCurvePoint(const double beaconX[3],
                            const double beaconY[3],
                            const double distances[3],
