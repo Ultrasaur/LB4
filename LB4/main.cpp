@@ -67,14 +67,6 @@ static bool readCSV(const std::string& filename,
     return !readings.empty();
 }
 
-static std::vector<double> getColumn(
-    const std::vector<std::array<double, 3> >& readings, int column)
-{
-    std::vector<double> result;
-    for (std::size_t i = 0; i < readings.size(); ++i)
-        result.push_back(readings[i][column]);
-    return result;
-}
 
 static bool calculateTrajectory(const std::vector<std::array<double, 3> >& readings,
                                 Trajectory& trajectory,
