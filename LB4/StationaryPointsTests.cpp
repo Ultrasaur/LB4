@@ -1,4 +1,6 @@
 #include "StationaryPoints.h"
+#include "CoordinateSearch.h"
+#include "NonlinearEquation.h"
 
 #include <algorithm>
 #include <cmath>
@@ -78,6 +80,40 @@ int main()
         std::cerr << "Expected at least two minima and one saddle; got "
                   << minima << " minima and " << saddles << " saddles\n";
         return 3;
+    }
+
+    // The fallback must use the same Newton stationary-point search and
+    // return the lowest-error minimum, not perform coordinate descent.
+    double fallbackX = 0.0, fallbackY = 0.0;
+    if (!newtonMinimumSearch(bx, by, distances, fallbackX, fallbackY))
+    {
+        std::cerr << "Newton minimum fallback failed\n";
+        return 15;
+    }
+    std::size_t bestMinimum = points.size();
+    for (std::size_t i = 0; i < points.size(); ++i)
+        if (points[i].classification == 1 &&
+            (bestMinimum == points.size() ||
+             points[i].value < points[bestMinimum].value))
+            bestMinimum = i;
+    if (bestMinimum == points.size() ||
+        distance(fallbackX, fallbackY,
+                 points[bestMinimum].x, points[bestMinimum].y) > 1e-6)
+    {
+        std::cerr << "Newton fallback did not return the lowest-error minimum\n";
+        return 16;
+    }
+
+    // The one-dimensional solver is the chord method itself: it must solve
+    // a bracketed equation without a bisection fallback.
+    double chordRoot = 0.0;
+    const std::function<double(double)> chordEquation =
+        [](double value) { return value * value - 2.0; };
+    if (!chordMethod(chordEquation, 1.0, 2.0, chordRoot, 1e-10, 1000) ||
+        std::fabs(chordRoot - std::sqrt(2.0)) > 1e-8)
+    {
+        std::cerr << "Pure chord-method regression test failed\n";
+        return 17;
     }
 
     CurvePoint2D selected;
