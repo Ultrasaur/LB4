@@ -24,12 +24,14 @@
     <ClCompile Include="Filter.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="NonlinearEquation.cpp" />
+    <ClCompile Include="StationaryPoints.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="CarBeacon.h" />
     <ClInclude Include="CoordinateSearch.h" />
     <ClInclude Include="Filter.h" />
     <ClInclude Include="NonlinearEquation.h" />
+    <ClInclude Include="StationaryPoints.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="trajectory_D41.csv" />
