@@ -1,6 +1,8 @@
 #ifndef CAR_BEACON_H
 #define CAR_BEACON_H
 
+#include "StationaryPoints.h"
+
 #include <array>
 #include <string>
 
@@ -27,6 +29,7 @@ private:
     bool beaconIsSet[3];
     double coordinateX;
     double coordinateY;
+    StationaryPointTracker stationaryTracker;
 public:
     Car();
     bool setBeacon(int index, const Beacon& beacon);
