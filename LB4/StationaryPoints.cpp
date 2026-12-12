@@ -256,7 +256,7 @@ bool findStationaryPoints(const double bx[3], const double by[3],
     return !points.empty();
 }
 
-static bool findCentralCurvePoint(const double bx[3], const double by[3],
+static bool buildCentralCurvePoint(const double bx[3], const double by[3],
                                   const double d[3], CurvePoint2D& selected,
                                   std::vector<CurvePoint2D>* outputCurve,
                                   const std::vector<StationaryPoint2D>& points);
@@ -267,13 +267,10 @@ bool findCentralCurvePoint(const double bx[3], const double by[3],
 {
     std::vector<StationaryPoint2D> points;
     if (!findStationaryPoints(bx, by, d, points)) return false;
-    // Keep the implementation shared with the warm-started overload.
-    // The local lambda is not used; the overload below performs the actual
-    // construction from the already detected roots.
-    return findCentralCurvePoint(bx, by, d, selected, outputCurve, points);
+    return buildCentralCurvePoint(bx, by, d, selected, outputCurve, points);
 }
 
-static bool findCentralCurvePoint(const double bx[3], const double by[3],
+static bool buildCentralCurvePoint(const double bx[3], const double by[3],
                                   const double d[3], CurvePoint2D& selected,
                                   std::vector<CurvePoint2D>* outputCurve,
                                   const std::vector<StationaryPoint2D>& points)
@@ -397,7 +394,7 @@ bool StationaryPointTracker::findCentralCurvePoint(
     const bool found = findStationaryPoints(bx, by, d, current, previous_);
     if (!current.empty()) previous_ = current;
     if (!found) return false;
-    return findCentralCurvePoint(bx, by, d, selected, curve, current);
+    return buildCentralCurvePoint(bx, by, d, selected, curve, current);
 }
 
 void StationaryPointTracker::reset()
