@@ -294,11 +294,10 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
     }
     if (selectedSaddle == points.size()) return false;
 
-    {
-        const std::size_t s = selectedSaddle;
+    const std::size_t s = selectedSaddle;
         Evaluation e;
         const Vec2 saddle = Vec2{points[s].x, points[s].y};
-        if (!evaluate(saddle, bx, by, d, e)) continue;
+        if (!evaluate(saddle, bx, by, d, e)) return false;
 
         const double lambda = points[s].eigenvalue1;
         Vec2 direction;
@@ -308,7 +307,7 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
             direction = (e.h00 <= e.h11) ? Vec2{1.0, 0.0} : Vec2{0.0, 1.0};
 
         const double directionNorm = norm(direction);
-        if (directionNorm < 1e-15) continue;
+        if (directionNorm < 1e-15) return false;
         direction.x /= directionNorm;
         direction.y /= directionNorm;
 
@@ -320,7 +319,7 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
             !descend(Vec2{saddle.x - offset * direction.x,
                           saddle.y - offset * direction.y},
                      bx, by, d, scale, branchB, endB))
-            continue;
+            return false;
 
         std::size_t minA = minima.size(), minB = minima.size();
         double distA = std::numeric_limits<double>::infinity();
@@ -336,7 +335,7 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
 
         if (minA == minima.size() || minB == minima.size() || minA == minB ||
             distA > endpointTolerance || distB > endpointTolerance)
-            continue;
+            return false;
 
         std::vector<Vec2> curve;
         curve.reserve(branchA.size() + branchB.size() + 1);
