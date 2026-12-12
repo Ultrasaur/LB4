@@ -107,7 +107,18 @@ int main()
                 ++rootsByRegion[mask];++localCounts[mask];
                 if(mask==0)++rootsOutsideAllCircles;
             }
-            for(int mask=0;mask<8;++mask)if(localCounts[mask]>1)++samplesWithMultipleRootsInRegion[mask];
+            for(int mask=0;mask<8;++mask)if(localCounts[mask]>1){
+                ++samplesWithMultipleRootsInRegion[mask];
+                if(samplesWithMultipleRootsInRegion[mask]==1){
+                    std::cout<<"FIRST MULTI-ROOT REGION: "<<files[f]<<" sample "<<(n+1)
+                             <<" mask="<<mask<<" distances="<<d[0]<<";"<<d[1]<<";"<<d[2]<<"\\n";
+                    for(std::size_t q=0;q<dense.size();++q)
+                        if(regionMask(dense[q],bx,by,d)==mask)
+                            std::cout<<"  root x="<<dense[q].x<<" y="<<dense[q].y
+                                     <<" F="<<dense[q].value<<" type="<<dense[q].classification
+                                     <<" eigenvalues="<<dense[q].eigenvalue1<<";"<<dense[q].eigenvalue2<<"\\n";
+                }
+            }
         }
         std::cout<<files[f]<<": "<<rows.size()<<" samples; dense-vs-unconstrained mismatches="
                  <<fileUnconstrainedMismatch<<"; dense-vs-constrained mismatches="
