@@ -242,18 +242,13 @@ bool findCentralCurvePoint(const double bx[3], const double by[3],
     bool found = false;
     double bestSaddleValue = std::numeric_limits<double>::infinity();
     std::vector<Vec2> bestCurve;
+    std::size_t bestMinimumA = minima.size(), bestMinimumB = minima.size();
 
     for (std::size_t s = 0; s < points.size(); ++s)
     {
         if (points[s].classification != 0 ||
             !(points[s].eigenvalue1 < 0.0 && points[s].eigenvalue2 > 0.0))
             continue;
-
-        const double bx0 = bx[0], by0 = by[0];
-        (void)bx0; (void)by0;
-        const double angle = 0.5 * std::atan2(
-            2.0 * (points[s].eigenvalue1 == points[s].eigenvalue2 ? 0.0 : 0.0), 1.0);
-        (void)angle;
 
         // Reconstruct the Hessian's negative-eigenvalue direction.
         Evaluation e;
@@ -302,6 +297,8 @@ bool findCentralCurvePoint(const double bx[3], const double by[3],
         for (std::size_t i = 0; i < branchB.size(); ++i)
             candidate.push_back(branchB[i]);
         bestCurve.swap(candidate);
+        bestMinimumA = minima[minA];
+        bestMinimumB = minima[minB];
         bestSaddleValue = points[s].value;
         found = true;
     }
@@ -310,9 +307,10 @@ bool findCentralCurvePoint(const double bx[3], const double by[3],
     // Inverse-objective weights bias the target toward the more accurate
     // minimum; projection onto the connecting curve keeps the result on it.
     double weightedX = 0.0, weightedY = 0.0, weightSum = 0.0;
-    for (std::size_t i = 0; i < minima.size(); ++i)
+    const std::size_t selectedMinima[2] = {bestMinimumA, bestMinimumB};
+    for (int i = 0; i < 2; ++i)
     {
-        const StationaryPoint2D& m = points[minima[i]];
+        const StationaryPoint2D& m = points[selectedMinima[i]];
         const double weight = 1.0 / (m.value + 1e-9);
         weightedX += weight * m.x;
         weightedY += weight * m.y;
