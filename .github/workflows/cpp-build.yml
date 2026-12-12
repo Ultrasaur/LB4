@@ -2,7 +2,7 @@ name: C++ build and smoke test
 
 on:
   push:
-    branches: [master, "feature/**"]
+    branches: [master, "feature/**", "experiment/**"]
   pull_request:
     branches: [master]
 
@@ -22,6 +22,12 @@ jobs:
             LB4/StationaryPointsTests.cpp LB4/StationaryPoints.cpp \
             -o LB4/stationary-tests
           ./LB4/stationary-tests
+      - name: Compare seven-region search with dense reference on all datasets
+        working-directory: LB4
+        run: |
+          g++ -std=c++11 -O2 -Wall -Wextra -pedantic \
+            StationarySearchExperiment.cpp StationaryPoints.cpp -o stationary-experiment
+          ./stationary-experiment
       - name: Run on the three supplied datasets
         working-directory: LB4
         run: ./lb4
