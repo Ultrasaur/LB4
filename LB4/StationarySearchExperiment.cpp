@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cctype>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -24,6 +25,9 @@ static bool readMeasurements(const std::string& path,
         std::array<double,3> row;
         for(int i=0;i<3;++i){
             if(!std::getline(ss,field,';'))return false;
+            while(!field.empty()&&std::isspace(static_cast<unsigned char>(field.back())))field.pop_back();
+            std::size_t first=0;while(first<field.size()&&std::isspace(static_cast<unsigned char>(field[first])))++first;
+            field=field.substr(first);
             char* end=0; row[i]=std::strtod(field.c_str(),&end);
             if(end==field.c_str()||*end!='\0'||!std::isfinite(row[i]))return false;
         }
