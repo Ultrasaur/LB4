@@ -256,6 +256,11 @@ bool findStationaryPoints(const double bx[3], const double by[3],
     return !points.empty();
 }
 
+static bool findCentralCurvePoint(const double bx[3], const double by[3],
+                                  const double d[3], CurvePoint2D& selected,
+                                  std::vector<CurvePoint2D>* outputCurve,
+                                  const std::vector<StationaryPoint2D>& points);
+
 bool findCentralCurvePoint(const double bx[3], const double by[3],
                            const double d[3], CurvePoint2D& selected,
                            std::vector<CurvePoint2D>* outputCurve)
@@ -383,15 +388,6 @@ static bool findCentralCurvePoint(const double bx[3], const double by[3],
 }
 
 
-bool findCentralCurvePointWarm(const double bx[3], const double by[3],
-                               const double d[3], CurvePoint2D& selected,
-                               std::vector<CurvePoint2D>* curve,
-                               const std::vector<StationaryPoint2D>& previous,
-                               std::vector<StationaryPoint2D>& updated)
-{
-    if (!findStationaryPoints(bx, by, d, updated, previous)) return false;
-    return findCentralCurvePoint(bx, by, d, selected, curve, updated);
-}
 
 bool StationaryPointTracker::findCentralCurvePoint(
     const double bx[3], const double by[3], const double d[3],
