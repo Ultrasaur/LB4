@@ -29,6 +29,7 @@ private:
     bool beaconIsSet[3];
     double coordinateX;
     double coordinateY;
+    int fallbackCount;
     StationaryPointTracker stationaryTracker;
 public:
     Car();
@@ -37,6 +38,7 @@ public:
     bool calculateCoordinates();
     double getX() const;
     double getY() const;
+    int getFallbackCount() const;
     void printMessage(const std::string& message) const;
 };
 
