@@ -210,10 +210,11 @@ bool findStationaryPoints(const double bx[3], const double by[3],
     minX -= maxDistance; maxX += maxDistance;
     minY -= maxDistance; maxY += maxDistance;
 
-    // First sample: dense deterministic grid. Later samples: warm starts from
-    // all previously detected roots, local perturbations, and a coarse global
-    // grid to retain some ability to discover roots that appear or move.
-    const int divisions = previous.empty() ? 10 : 4;
+    // Every measurement receives the same dense global search (17 x 17 seeds).
+    // Warm starts are additional seeds, never a replacement for global coverage.
+    // This reduces the risk that a valid warm-start result hides newly appeared
+    // minima or saddles elsewhere in the admissible search region.
+    const int divisions = 16;
     for (int iy = 0; iy <= divisions; ++iy)
         for (int ix = 0; ix <= divisions; ++ix)
         {
@@ -348,9 +349,14 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
 
     if (curves.empty()) return false;
 
-    // The target is the inverse-error weighted mean of ALL detected minima.
-    // Project it onto every constructed open curve and retain the nearest
-    // projection. Thus no single saddle or minimum pair is privileged.
+    // The objective stored in StationaryPoint2D::value is
+    // F = sum((range_i - distance_i)^2), i.e. squared range error.
+    // Use the agreed inverse-objective weighting w_i = 1/(F_i + eps).
+    // This deliberately uses F (not sqrt(F)): the objective is the error
+    // measure used throughout the minimization and in the agreed heuristic.
+    // Normalize implicitly when forming the weighted coordinate mean.
+    // Project that target onto every constructed open curve and retain the
+    // nearest projection, so the selected point remains on a valid curve.
     double weightedX = 0.0, weightedY = 0.0, weightSum = 0.0;
     for (std::size_t i = 0; i < minima.size(); ++i)
     {
