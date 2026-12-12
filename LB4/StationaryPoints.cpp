@@ -118,52 +118,28 @@ bool addUnique(std::vector<StationaryPoint2D>& points, Vec2 p,
     return true;
 }
 
-bool descend(Vec2 start, const double bx[3], const double by[3],
-             const double d[3], double scale, std::vector<Vec2>& path,
-             Vec2& endpoint)
+Vec2 hermitePoint(Vec2 p0, Vec2 p1, Vec2 m0, Vec2 m1, double t)
 {
-    Vec2 p = start;
-    Evaluation e;
-    if (!evaluate(p, bx, by, d, e)) return false;
-    path.clear();
-    path.push_back(p);
-    const double tolerance = 2e-7 * (1.0 + scale);
+    const double t2 = t * t, t3 = t2 * t;
+    const double h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
+    const double h10 = t3 - 2.0 * t2 + t;
+    const double h01 = -2.0 * t3 + 3.0 * t2;
+    const double h11 = t3 - t2;
+    return Vec2{
+        h00 * p0.x + h10 * m0.x + h01 * p1.x + h11 * m1.x,
+        h00 * p0.y + h10 * m0.y + h01 * p1.y + h11 * m1.y
+    };
+}
 
-    for (int iteration = 0; iteration < 6000; ++iteration)
-    {
-        const double gnorm = norm(e.gradient);
-        if (gnorm < tolerance && iteration > 8)
-        {
-            endpoint = p;
-            return true;
-        }
-
-        double step = std::min(1.0, 0.5 * scale / std::max(gnorm, 1e-12));
-        bool accepted = false;
-        for (int backtrack = 0; backtrack < 30; ++backtrack)
-        {
-            Vec2 candidate = Vec2{p.x - step * e.gradient.x,
-                                  p.y - step * e.gradient.y};
-            Evaluation next;
-            if (evaluate(candidate, bx, by, d, next) &&
-                next.value < e.value - 1e-14 * std::max(1.0, e.value))
-            {
-                p = candidate;
-                e = next;
-                accepted = true;
-                if (path.size() < 10000) path.push_back(p);
-                break;
-            }
-            step *= 0.5;
-        }
-        if (!accepted) break;
-    }
-    if (norm(e.gradient) < 5.0 * tolerance)
-    {
-        endpoint = p;
-        return true;
-    }
-    return false;
+void appendHermiteSegment(std::vector<Vec2>& curve,
+                          Vec2 p0, Vec2 p1, Vec2 m0, Vec2 m1,
+                          int subdivisions, bool includeStart)
+{
+    const int first = includeStart ? 0 : 1;
+    for (int i = first; i <= subdivisions; ++i)
+        curve.push_back(hermitePoint(
+            p0, p1, m0, m1,
+            static_cast<double>(i) / subdivisions));
 }
 
 double segmentDistanceSquared(Vec2 p, Vec2 a, Vec2 b, Vec2& projection)
@@ -277,12 +253,8 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
         return true;
     }
 
-    const double scale = std::max(d[0], std::max(d[1], d[2]));
-    const double offset = 1e-4 * (1.0 + scale);
-    const double endpointTolerance = 1e-3 * (1.0 + scale);
-
-    // Select exactly one saddle: the saddle with the smallest objective
-    // value. No alternative saddle is used if its branches fail to connect.
+    // Select exactly one saddle: the saddle with the smallest objective.
+    // No other saddle is considered if this one cannot define the curve.
     std::size_t selectedSaddle = points.size();
     for (std::size_t s = 0; s < points.size(); ++s)
     {
@@ -294,66 +266,97 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
     }
     if (selectedSaddle == points.size()) return false;
 
-    const std::size_t s = selectedSaddle;
-        Evaluation e;
-        const Vec2 saddle = Vec2{points[s].x, points[s].y};
-        if (!evaluate(saddle, bx, by, d, e)) return false;
+    const StationaryPoint2D& saddlePoint = points[selectedSaddle];
+    const Vec2 saddle = Vec2{saddlePoint.x, saddlePoint.y};
+    Evaluation saddleEvaluation;
+    if (!evaluate(saddle, bx, by, d, saddleEvaluation)) return false;
 
-        const double lambda = points[s].eigenvalue1;
-        Vec2 direction;
-        if (std::fabs(e.h01) > 1e-12)
-            direction = Vec2{e.h01, lambda - e.h00};
-        else
-            direction = (e.h00 <= e.h11) ? Vec2{1.0, 0.0} : Vec2{0.0, 1.0};
+    // The eigenvector for the negative eigenvalue defines the curve tangent
+    // through the saddle. Its sign is fixed later from the selected minima.
+    const double lambda = saddlePoint.eigenvalue1;
+    Vec2 direction;
+    if (std::fabs(saddleEvaluation.h01) > 1e-12)
+        direction = Vec2{saddleEvaluation.h01,
+                         lambda - saddleEvaluation.h00};
+    else
+        direction = saddleEvaluation.h00 <= saddleEvaluation.h11
+            ? Vec2{1.0, 0.0} : Vec2{0.0, 1.0};
+    const double directionNorm = norm(direction);
+    if (directionNorm < 1e-15) return false;
+    direction.x /= directionNorm;
+    direction.y /= directionNorm;
 
-        const double directionNorm = norm(direction);
-        if (directionNorm < 1e-15) return false;
-        direction.x /= directionNorm;
-        direction.y /= directionNorm;
-
-        std::vector<Vec2> branchA, branchB;
-        Vec2 endA, endB;
-        if (!descend(Vec2{saddle.x + offset * direction.x,
-                          saddle.y + offset * direction.y},
-                     bx, by, d, scale, branchA, endA) ||
-            !descend(Vec2{saddle.x - offset * direction.x,
-                          saddle.y - offset * direction.y},
-                     bx, by, d, scale, branchB, endB))
-            return false;
-
-        std::size_t minA = minima.size(), minB = minima.size();
-        double distA = std::numeric_limits<double>::infinity();
-        double distB = std::numeric_limits<double>::infinity();
-        for (std::size_t k = 0; k < minima.size(); ++k)
+    // Pair minima lying on opposite sides of the saddle direction. Prefer
+    // the pair with the smallest combined transverse deviation from that
+    // direction; objective value breaks exact geometric ties.
+    std::size_t minA = minima.size(), minB = minima.size();
+    double bestPairScore = std::numeric_limits<double>::infinity();
+    for (std::size_t a = 0; a < minima.size(); ++a)
+    {
+        const StationaryPoint2D& ma = points[minima[a]];
+        const Vec2 va = Vec2{ma.x - saddle.x, ma.y - saddle.y};
+        const double alongA = va.x * direction.x + va.y * direction.y;
+        if (alongA >= 0.0) continue;
+        const double crossA = va.x * direction.y - va.y * direction.x;
+        for (std::size_t b = 0; b < minima.size(); ++b)
         {
-            const StationaryPoint2D& m = points[minima[k]];
-            const double da = std::hypot(endA.x - m.x, endA.y - m.y);
-            const double db = std::hypot(endB.x - m.x, endB.y - m.y);
-            if (da < distA) { distA = da; minA = k; }
-            if (db < distB) { distB = db; minB = k; }
+            if (a == b) continue;
+            const StationaryPoint2D& mb = points[minima[b]];
+            const Vec2 vb = Vec2{mb.x - saddle.x, mb.y - saddle.y};
+            const double alongB = vb.x * direction.x + vb.y * direction.y;
+            if (alongB <= 0.0) continue;
+            const double crossB = vb.x * direction.y - vb.y * direction.x;
+            const double score = crossA * crossA + crossB * crossB;
+            if (score < bestPairScore)
+            {
+                bestPairScore = score;
+                minA = a;
+                minB = b;
+            }
         }
+    }
+    if (minA == minima.size() || minB == minima.size()) return false;
 
-        if (minA == minima.size() || minB == minima.size() || minA == minB ||
-            distA > endpointTolerance || distB > endpointTolerance)
-            return false;
+    Vec2 pointA = Vec2{points[minima[minA]].x, points[minima[minA]].y};
+    Vec2 pointB = Vec2{points[minima[minB]].x, points[minima[minB]].y};
+    // Keep the tangent oriented from the first minimum through the saddle
+    // toward the second minimum.
+    if ((pointB.x - pointA.x) * direction.x +
+        (pointB.y - pointA.y) * direction.y < 0.0)
+    {
+        std::swap(pointA, pointB);
+        std::swap(minA, minB);
+        direction.x = -direction.x;
+        direction.y = -direction.y;
+    }
 
-        std::vector<Vec2> curve;
-        curve.reserve(branchA.size() + branchB.size() + 1);
-        for (std::size_t i = branchA.size(); i > 0; --i)
-            curve.push_back(branchA[i - 1]);
-        curve.push_back(saddle);
-        for (std::size_t i = 0; i < branchB.size(); ++i)
-            curve.push_back(branchB[i]);
+    const double lengthA = norm(Vec2{saddle.x - pointA.x,
+                                     saddle.y - pointA.y});
+    const double lengthB = norm(Vec2{pointB.x - saddle.x,
+                                     pointB.y - saddle.y});
+    if (lengthA < 1e-10 || lengthB < 1e-10) return false;
 
-        // Snap the two ends to the stationary minima after confirming
-        // that the traced branches have converged sufficiently close.
-        curve.front() = Vec2{points[minima[minA]].x, points[minima[minA]].y};
-        curve.back() = Vec2{points[minima[minB]].x, points[minima[minB]].y};
-        if (curve.size() < 3) return false;
-
-        // There is exactly one candidate curve because only the best saddle
-        // is permitted to seed its construction.
-        std::vector<Vec2> chosenCurve = curve;
+    // Construct a C1 piecewise-cubic Hermite interpolant. It passes exactly
+    // through minimum A, the selected saddle, and minimum B. The shared
+    // tangent at the saddle is the negative-eigenvalue Hessian direction.
+    // This is geometric interpolation, not an optimization/flow method.
+    std::vector<Vec2> chosenCurve;
+    const int subdivisions = 50;
+    chosenCurve.reserve(2 * subdivisions + 1);
+    const Vec2 tangentA = Vec2{saddle.x - pointA.x,
+                               saddle.y - pointA.y};
+    const Vec2 tangentS1 = Vec2{direction.x * lengthA,
+                                direction.y * lengthA};
+    const Vec2 tangentS2 = Vec2{direction.x * lengthB,
+                                direction.y * lengthB};
+    const Vec2 tangentB = Vec2{pointB.x - saddle.x,
+                               pointB.y - saddle.y};
+    appendHermiteSegment(chosenCurve, pointA, saddle,
+                         tangentA, tangentS1, subdivisions, true);
+    appendHermiteSegment(chosenCurve, saddle, pointB,
+                         tangentS2, tangentB, subdivisions, false);
+    if (chosenCurve.size() != static_cast<std::size_t>(2 * subdivisions + 1))
+        return false;
 
     // The objective stored in StationaryPoint2D::value is
     // F = sum((range_i - distance_i)^2), i.e. squared range error.
