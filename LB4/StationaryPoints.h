@@ -21,14 +21,14 @@ struct CurvePoint2D
 };
 
 // Finds stationary points of the squared range-residual objective by
-// multi-start damped least-squares solution of grad(F) = 0.
+// multi-start Newton solution of grad(F) = 0.
 bool findStationaryPoints(const double beaconX[3],
                           const double beaconY[3],
                           const double distances[3],
                           std::vector<StationaryPoint2D>& points);
 
 // Warm-started variant for sequential measurements. Every call uses the same
-// dense 17x17 global grid; previous roots and their perturbations are
+// dense 17x17 global grid using Newton's method; previous roots and their perturbations are
 // additional seeds, never a substitute for global coverage.
 bool findStationaryPoints(const double beaconX[3],
                           const double beaconY[3],
