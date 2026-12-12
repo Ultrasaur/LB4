@@ -38,13 +38,29 @@ bool evaluate(Vec2 p, const double bx[3], const double by[3],
            std::isfinite(e.h01) && std::isfinite(e.h11);
 }
 
+bool solveLinear2x2(double a, double b, double c, Vec2 rhs, Vec2& step)
+{
+    const double det = a * c - b * b;
+    const double scale = std::max(1.0, std::max(std::fabs(a * c), b * b));
+    if (!std::isfinite(det) || std::fabs(det) <= 1e-14 * scale)
+        return false;
+    step = Vec2{(rhs.x * c - b * rhs.y) / det,
+                (a * rhs.y - b * rhs.x) / det};
+    return std::isfinite(step.x) && std::isfinite(step.y);
+}
+
+// Newton root solver for grad(F)=0. The primary step solves H*p=-grad(F)
+// directly. A backtracking line search minimizes the root merit function
+// 0.5*||grad(F)||^2 (not F), which allows convergence to saddles as well
+// as minima. If the Hessian is singular or its Newton direction is not a
+// descent direction for that merit function, a regularized normal-equation
+// step is used as a safeguarded fallback.
 bool solveFromSeed(Vec2 seed, const double bx[3], const double by[3],
                    const double d[3], double scale, Vec2& answer)
 {
     Vec2 p = seed;
     Evaluation e;
     if (!evaluate(p, bx, by, d, e)) return false;
-    double lambda = 1e-6;
     const double tolerance = 1e-8 * (1.0 + scale);
 
     for (int iteration = 0; iteration < 250; ++iteration)
@@ -52,46 +68,59 @@ bool solveFromSeed(Vec2 seed, const double bx[3], const double by[3],
         const double gnorm = norm(e.gradient);
         if (gnorm <= tolerance) { answer = p; return true; }
 
-        // Levenberg damping is applied to the normal equations for the
-        // two-component equation grad(F)=0, so indefinite Hessians are allowed.
-        const double a = e.h00 * e.h00 + e.h01 * e.h01 + lambda;
-        const double b = e.h01 * (e.h00 + e.h11);
-        const double c = e.h01 * e.h01 + e.h11 * e.h11 + lambda;
-        const double rhs0 = -(e.h00 * e.gradient.x + e.h01 * e.gradient.y);
-        const double rhs1 = -(e.h01 * e.gradient.x + e.h11 * e.gradient.y);
-        const double det = a * c - b * b;
-        if (!std::isfinite(det) || std::fabs(det) < 1e-24)
+        Vec2 step{0.0, 0.0};
+        bool haveStep = solveLinear2x2(e.h00, e.h01, e.h11,
+                                      Vec2{-e.gradient.x, -e.gradient.y}, step);
+
+        // A Newton direction must decrease ||grad(F)|| locally for the
+        // chosen merit function. Otherwise use a Levenberg-regularized
+        // least-squares correction to obtain a safe root-finding direction.
+        const double directional = haveStep ?
+            e.gradient.x * (e.h00 * step.x + e.h01 * step.y) +
+            e.gradient.y * (e.h01 * step.x + e.h11 * step.y) : 0.0;
+        if (!haveStep || !std::isfinite(directional) || directional >= -1e-14 * gnorm * gnorm)
         {
-            lambda *= 10.0;
-            if (lambda > 1e12) return false;
-            continue;
+            haveStep = false;
+            double lambda = 1e-10;
+            for (int attempt = 0; attempt < 14 && !haveStep; ++attempt)
+            {
+                const double a = e.h00 * e.h00 + e.h01 * e.h01 + lambda;
+                const double b = e.h01 * (e.h00 + e.h11);
+                const double c = e.h01 * e.h01 + e.h11 * e.h11 + lambda;
+                const Vec2 rhs{
+                    -(e.h00 * e.gradient.x + e.h01 * e.gradient.y),
+                    -(e.h01 * e.gradient.x + e.h11 * e.gradient.y)};
+                haveStep = solveLinear2x2(a, b, c, rhs, step);
+                if (haveStep)
+                {
+                    const double descent =
+                        e.gradient.x * (e.h00 * step.x + e.h01 * step.y) +
+                        e.gradient.y * (e.h01 * step.x + e.h11 * step.y);
+                    if (!std::isfinite(descent) || descent >= 0.0) haveStep = false;
+                }
+                lambda *= 10.0;
+            }
         }
-        const Vec2 step = Vec2{(rhs0 * c - b * rhs1) / det,
-                               (a * rhs1 - b * rhs0) / det};
-        if (!std::isfinite(step.x) || !std::isfinite(step.y)) return false;
+        if (!haveStep) return false;
 
         bool accepted = false;
-        for (int backtrack = 0; backtrack < 18; ++backtrack)
+        for (int backtrack = 0; backtrack < 24; ++backtrack)
         {
             const double factor = std::ldexp(1.0, -backtrack);
-            Vec2 candidate = Vec2{p.x + factor * step.x, p.y + factor * step.y};
+            const Vec2 candidate{p.x + factor * step.x, p.y + factor * step.y};
             Evaluation next;
             if (evaluate(candidate, bx, by, d, next) &&
                 norm(next.gradient) < gnorm)
             {
                 p = candidate;
                 e = next;
-                lambda = std::max(1e-12, lambda * 0.3);
                 accepted = true;
                 break;
             }
         }
-        if (!accepted)
-        {
-            lambda *= 10.0;
-            if (lambda > 1e12) return false;
-        }
+        if (!accepted) return false;
     }
+
     if (evaluate(p, bx, by, d, e) && norm(e.gradient) <= 10.0 * tolerance)
     {
         answer = p;
@@ -419,35 +448,50 @@ bool solveFromSeedWithinRegion(Vec2 seed, const double bx[3], const double by[3]
     Vec2 p=seed;
     Evaluation e;
     if(!evaluate(p,bx,by,d,e))return false;
-    double lambda=1e-6;
     const double tolerance=1e-8*(1.0+scale);
     for(int iteration=0;iteration<250;++iteration){
         const double gnorm=norm(e.gradient);
         if(gnorm<=tolerance){answer=p;return true;}
-        const double a=e.h00*e.h00+e.h01*e.h01+lambda;
-        const double b=e.h01*(e.h00+e.h11);
-        const double cc=e.h01*e.h01+e.h11*e.h11+lambda;
-        const double rhs0=-(e.h00*e.gradient.x+e.h01*e.gradient.y);
-        const double rhs1=-(e.h01*e.gradient.x+e.h11*e.gradient.y);
-        const double det=a*cc-b*b;
-        if(!std::isfinite(det)||std::fabs(det)<1e-24){
-            lambda*=10.0;if(lambda>1e12)return false;continue;
+        Vec2 step{0.0,0.0};
+        bool haveStep=solveLinear2x2(e.h00,e.h01,e.h11,
+                                    Vec2{-e.gradient.x,-e.gradient.y},step);
+        const double directional=haveStep?
+            e.gradient.x*(e.h00*step.x+e.h01*step.y)+
+            e.gradient.y*(e.h01*step.x+e.h11*step.y):0.0;
+        if(!haveStep||!std::isfinite(directional)||
+           directional>=-1e-14*gnorm*gnorm){
+            haveStep=false;
+            double lambda=1e-10;
+            for(int attempt=0;attempt<14&&!haveStep;++attempt){
+                const double a=e.h00*e.h00+e.h01*e.h01+lambda;
+                const double b=e.h01*(e.h00+e.h11);
+                const double c=e.h01*e.h01+e.h11*e.h11+lambda;
+                const Vec2 rhs{-(e.h00*e.gradient.x+e.h01*e.gradient.y),
+                               -(e.h01*e.gradient.x+e.h11*e.gradient.y)};
+                haveStep=solveLinear2x2(a,b,c,rhs,step);
+                if(haveStep){
+                    const double descent=
+                        e.gradient.x*(e.h00*step.x+e.h01*step.y)+
+                        e.gradient.y*(e.h01*step.x+e.h11*step.y);
+                    if(!std::isfinite(descent)||descent>=0.0)haveStep=false;
+                }
+                lambda*=10.0;
+            }
         }
-        const Vec2 step=Vec2{(rhs0*cc-b*rhs1)/det,(a*rhs1-b*rhs0)/det};
-        if(!std::isfinite(step.x)||!std::isfinite(step.y))return false;
+        if(!haveStep)return false;
         bool accepted=false;
-        for(int backtrack=0;backtrack<18;++backtrack){
+        for(int backtrack=0;backtrack<24;++backtrack){
             const double factor=std::ldexp(1.0,-backtrack);
-            const Vec2 candidate=Vec2{p.x+factor*step.x,p.y+factor*step.y};
+            const Vec2 candidate{p.x+factor*step.x,p.y+factor*step.y};
             if(!segmentStaysInRegion(p,candidate,circles,regionMask)){
                 boundaryBlocked=true;continue;
             }
             Evaluation next;
             if(evaluate(candidate,bx,by,d,next)&&norm(next.gradient)<gnorm){
-                p=candidate;e=next;lambda=std::max(1e-12,lambda*0.3);accepted=true;break;
+                p=candidate;e=next;accepted=true;break;
             }
         }
-        if(!accepted){lambda*=10.0;if(lambda>1e12)return false;}
+        if(!accepted)return false;
     }
     if(evaluate(p,bx,by,d,e)&&norm(e.gradient)<=10.0*tolerance){answer=p;return true;}
     return false;
