@@ -286,6 +286,7 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
     double bestSaddleValue = std::numeric_limits<double>::infinity();
     std::vector<Vec2> bestCurve;
     std::size_t bestMinimumA = minima.size(), bestMinimumB = minima.size();
+    bool bestUsesSingleMinimum = false;
 
     for (std::size_t s = 0; s < points.size(); ++s)
     {
