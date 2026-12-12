@@ -210,21 +210,76 @@ bool findStationaryPoints(const double bx[3], const double by[3],
     minX -= maxDistance; maxX += maxDistance;
     minY -= maxDistance; maxY += maxDistance;
 
-    // Every measurement receives the same dense global search (17 x 17 seeds).
-    // Warm starts are additional seeds, never a replacement for global coverage.
-    // This reduces the risk that a valid warm-start result hides newly appeared
-    // minima or saddles elsewhere in the admissible search region.
+    // Adaptive multistart search. The initial 17x17 lattice preserves
+    // global coverage. We then probe every cell centre; cells whose probes
+    // converge to different roots or mix convergence/failure are subdivided
+    // once more. This concentrates extra LM starts near apparent basin
+    // boundaries without imposing the (invalid) one-root-per-circle-region
+    // assumption.
     const int divisions = 16;
+    const int side = divisions + 1;
+    std::vector<int> nodeRoots(side * side, -1);
+    const auto runSeed = [&](double x, double y) -> int
+    {
+        Vec2 stationary;
+        if (!solveFromSeed(Vec2{x, y}, bx, by, d, scale, stationary))
+            return -1;
+        addUnique(points, stationary, bx, by, d, scale);
+        int nearest = -1;
+        double best = std::numeric_limits<double>::infinity();
+        for (std::size_t k = 0; k < points.size(); ++k)
+        {
+            const double distance = std::hypot(points[k].x - stationary.x,
+                                               points[k].y - stationary.y);
+            if (distance < best) { best = distance; nearest = static_cast<int>(k); }
+        }
+        return nearest;
+    };
+
     for (int iy = 0; iy <= divisions; ++iy)
         for (int ix = 0; ix <= divisions; ++ix)
         {
-            Vec2 seed = Vec2{
-                minX + (maxX - minX) * ix / divisions,
-                minY + (maxY - minY) * iy / divisions
+            const double x = minX + (maxX - minX) * ix / divisions;
+            const double y = minY + (maxY - minY) * iy / divisions;
+            nodeRoots[iy * side + ix] = runSeed(x, y);
+        }
+
+    for (int iy = 0; iy < divisions; ++iy)
+        for (int ix = 0; ix < divisions; ++ix)
+        {
+            const double x0 = minX + (maxX - minX) * ix / divisions;
+            const double x1 = minX + (maxX - minX) * (ix + 1) / divisions;
+            const double y0 = minY + (maxY - minY) * iy / divisions;
+            const double y1 = minY + (maxY - minY) * (iy + 1) / divisions;
+            const int roots[4] = {
+                nodeRoots[iy * side + ix],
+                nodeRoots[iy * side + ix + 1],
+                nodeRoots[(iy + 1) * side + ix],
+                nodeRoots[(iy + 1) * side + ix + 1]
             };
-            Vec2 stationary;
-            if (solveFromSeed(seed, bx, by, d, scale, stationary))
-                addUnique(points, stationary, bx, by, d, scale);
+            const int centreRoot = runSeed(0.5 * (x0 + x1), 0.5 * (y0 + y1));
+            bool haveSuccess = centreRoot >= 0, haveFailure = centreRoot < 0;
+            int firstRoot = centreRoot;
+            bool mixedRoots = false;
+            for (int k = 0; k < 4; ++k)
+            {
+                if (roots[k] < 0) haveFailure = true;
+                else
+                {
+                    haveSuccess = true;
+                    if (firstRoot < 0) firstRoot = roots[k];
+                    else if (roots[k] != firstRoot) mixedRoots = true;
+                }
+            }
+            if (mixedRoots || (haveSuccess && haveFailure))
+            {
+                // Four child-cell centres form the second, locally refined level.
+                const double xm = 0.5 * (x0 + x1), ym = 0.5 * (y0 + y1);
+                runSeed(0.5 * (x0 + xm), 0.5 * (y0 + ym));
+                runSeed(0.5 * (xm + x1), 0.5 * (y0 + ym));
+                runSeed(0.5 * (x0 + xm), 0.5 * (ym + y1));
+                runSeed(0.5 * (xm + x1), 0.5 * (ym + y1));
+            }
         }
 
     if (!previous.empty())
@@ -430,6 +485,8 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
     // Build every open curve traced from a saddle whose two descending
     // branches terminate at two different detected minima.
     std::vector<std::vector<Vec2> > curves;
+    std::vector<double> curveErrors;
+    std::vector<Vec2> curveSaddles;
     for (std::size_t s = 0; s < points.size(); ++s)
     {
         if (!(points[s].eigenvalue1 < 0.0 && points[s].eigenvalue2 > 0.0))
@@ -485,52 +542,25 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
         for (std::size_t i = 0; i < branchB.size(); ++i)
             curve.push_back(branchB[i]);
 
-        if (curve.size() >= 3) curves.push_back(curve);
+        if (curve.size() >= 3)
+        {
+            curves.push_back(curve);
+            curveErrors.push_back(points[s].value);
+            curveSaddles.push_back(saddle);
+        }
     }
 
     if (curves.empty()) return false;
 
-    // The objective stored in StationaryPoint2D::value is
-    // F = sum((range_i - distance_i)^2), i.e. squared range error.
-    // Use the agreed inverse-objective weighting w_i = 1/(F_i + eps).
-    // This deliberately uses F (not sqrt(F)): the objective is the error
-    // measure used throughout the minimization and in the agreed heuristic.
-    // Normalize implicitly when forming the weighted coordinate mean.
-    // Project that target onto every constructed open curve and retain the
-    // nearest projection, so the selected point remains on a valid curve.
-    double weightedX = 0.0, weightedY = 0.0, weightSum = 0.0;
-    for (std::size_t i = 0; i < minima.size(); ++i)
-    {
-        const StationaryPoint2D& minimum = points[minima[i]];
-        const double weight = 1.0 / (minimum.value + 1e-9);
-        weightedX += weight * minimum.x;
-        weightedY += weight * minimum.y;
-        weightSum += weight;
-    }
-    if (!(weightSum > 0.0) || !std::isfinite(weightSum)) return false;
-    const Vec2 target = Vec2{weightedX / weightSum, weightedY / weightSum};
+    // Select the connecting saddle with the smallest squared range error.
+    // Its coordinate is the representative point for this measurement.
+    std::size_t bestCurveIndex = 0;
+    for (std::size_t c = 1; c < curves.size(); ++c)
+        if (curveErrors[c] < curveErrors[bestCurveIndex])
+            bestCurveIndex = c;
 
-    double bestDistance = std::numeric_limits<double>::infinity();
-    Vec2 bestProjection = Vec2{0.0, 0.0};
-    std::size_t bestCurveIndex = curves.size();
-    for (std::size_t c = 0; c < curves.size(); ++c)
-    {
-        for (std::size_t i = 1; i < curves[c].size(); ++i)
-        {
-            Vec2 projection;
-            const double distance = segmentDistanceSquared(
-                target, curves[c][i - 1], curves[c][i], projection);
-            if (distance < bestDistance)
-            {
-                bestDistance = distance;
-                bestProjection = projection;
-                bestCurveIndex = c;
-            }
-        }
-    }
-    if (bestCurveIndex == curves.size()) return false;
-
-    selected = CurvePoint2D{bestProjection.x, bestProjection.y};
+    selected = CurvePoint2D{curveSaddles[bestCurveIndex].x,
+                            curveSaddles[bestCurveIndex].y};
     if (outputCurve)
     {
         outputCurve->clear();
