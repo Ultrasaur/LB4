@@ -20,6 +20,7 @@ jobs:
         run: |
           g++ -std=c++11 -O2 -Wall -Wextra -pedantic \
             LB4/StationaryPointsTests.cpp LB4/StationaryPoints.cpp \
+            LB4/CoordinateSearch.cpp LB4/NonlinearEquation.cpp \
             -o LB4/stationary-tests
           ./LB4/stationary-tests
       - name: Run on the three supplied datasets
