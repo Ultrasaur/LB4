@@ -29,12 +29,23 @@ static bool readMeasurements(const std::string& path,
             std::size_t first=0;while(first<field.size()&&std::isspace(static_cast<unsigned char>(field[first])))++first;
             field=field.substr(first);
             char* end=0; row[i]=std::strtod(field.c_str(),&end);
-            if(end==field.c_str()||*end!='\0'||!std::isfinite(row[i]))return false;
+            if(end==field.c_str()||*end!='\\0'||!std::isfinite(row[i]))return false;
         }
         if(std::getline(ss,field,';'))return false;
         rows.push_back(row);
     }
     return !rows.empty();
+}
+
+static int regionMask(const StationaryPoint2D& p,const double bx[3],
+                      const double by[3],const double d[3])
+{
+    int mask=0;
+    for(int i=0;i<3;++i){
+        const double dx=p.x-bx[i],dy=p.y-by[i];
+        if(dx*dx+dy*dy<d[i]*d[i])mask|=(1<<i);
+    }
+    return mask;
 }
 
 static bool containsRoot(const std::vector<StationaryPoint2D>& roots,
@@ -47,59 +58,75 @@ static bool containsRoot(const std::vector<StationaryPoint2D>& roots,
     return false;
 }
 
+static bool sameRootSet(const std::vector<StationaryPoint2D>& a,
+                        const std::vector<StationaryPoint2D>& b,double tolerance)
+{
+    if(a.size()!=b.size())return false;
+    for(std::size_t i=0;i<a.size();++i)if(!containsRoot(b,a[i],tolerance))return false;
+    for(std::size_t i=0;i<b.size();++i)if(!containsRoot(a,b[i],tolerance))return false;
+    return true;
+}
+
 int main()
 {
     const double bx[3]={1.0,15.0,45.0},by[3]={2.0,30.0,15.0};
     const char* files[3]={"D41.csv","D42.csv","D43.csv"};
-    int total=0, mismatchSamples=0, denseRoots=0, sevenRoots=0;
-    int regions=0, converged=0, crossed=0, noSevenResult=0;
+    int total=0,unconstrainedMismatch=0,constrainedMismatch=0;
+    int denseRoots=0,unconstrainedRoots=0,constrainedRoots=0;
+    int nonEmptyRegions=0,unconvergedBoundary=0,convergedConstrained=0;
+    int unconstrainedCrossings=0,unconstrainedConverged=0;
+    int rootsByRegion[8]={0,0,0,0,0,0,0,0};
+    int samplesWithMultipleRootsInRegion[8]={0,0,0,0,0,0,0,0};
+    int rootsOutsideAllCircles=0;
     for(int f=0;f<3;++f){
         std::vector<std::array<double,3> > rows;
-        if(!readMeasurements(files[f],rows)){
-            std::cerr<<"Cannot read "<<files[f]<<"\n";return 2;
-        }
-        int fileMismatch=0,fileCrossed=0,fileConverged=0;
+        if(!readMeasurements(files[f],rows)){std::cerr<<"Cannot read "<<files[f]<<"\\n";return 2;}
+        int fileUnconstrainedMismatch=0,fileConstrainedMismatch=0;
         for(std::size_t n=0;n<rows.size();++n){
             const double d[3]={rows[n][0],rows[n][1],rows[n][2]};
-            std::vector<StationaryPoint2D> reference,seven;
-            SevenRegionSearchStats stats;
-            findStationaryPoints(bx,by,d,reference);
-            const bool gotSeven=findStationaryPointsSevenRegion(bx,by,d,seven,stats);
+            std::vector<StationaryPoint2D> dense,unconstrained,constrained;
+            SevenRegionSearchStats us,cs;
+            findStationaryPoints(bx,by,d,dense);
+            findStationaryPointsSevenRegion(bx,by,d,unconstrained,us);
+            findStationaryPointsSevenRegionConstrained(bx,by,d,constrained,cs);
             ++total;
-            regions+=stats.nonEmptyRegions;
-            converged+=stats.convergedSeeds;
-            crossed+=stats.convergedOutsideStartRegion;
-            fileConverged+=stats.convergedSeeds;
-            fileCrossed+=stats.convergedOutsideStartRegion;
-            denseRoots+=static_cast<int>(reference.size());
-            sevenRoots+=static_cast<int>(seven.size());
-            if(!gotSeven)++noSevenResult;
+            denseRoots+=static_cast<int>(dense.size());
+            unconstrainedRoots+=static_cast<int>(unconstrained.size());
+            constrainedRoots+=static_cast<int>(constrained.size());
+            nonEmptyRegions+=cs.nonEmptyRegions;
+            unconvergedBoundary+=cs.blockedAtRegionBoundary;
+            convergedConstrained+=cs.convergedSeeds;
+            unconstrainedCrossings+=us.convergedOutsideStartRegion;
+            unconstrainedConverged+=us.convergedSeeds;
             const double tolerance=1e-3*(1.0+std::max(d[0],std::max(d[1],d[2])));
-            bool mismatch=(reference.size()!=seven.size());
-            for(std::size_t i=0;i<reference.size();++i)
-                if(!containsRoot(seven,reference[i],tolerance))mismatch=true;
-            for(std::size_t i=0;i<seven.size();++i)
-                if(!containsRoot(reference,seven[i],tolerance))mismatch=true;
-            if(mismatch){
-                ++mismatchSamples;++fileMismatch;
-                if(fileMismatch<=12)
-                    std::cout<<"  discrepancy "<<files[f]<<" sample "<<(n+1)
-                             <<": dense="<<reference.size()<<", seven="<<seven.size()
-                             <<", seeds="<<stats.nonEmptyRegions
-                             <<", converged="<<stats.convergedSeeds
-                             <<", crossed="<<stats.convergedOutsideStartRegion<<"\n";
+            if(!sameRootSet(dense,unconstrained,tolerance)){++unconstrainedMismatch;++fileUnconstrainedMismatch;}
+            if(!sameRootSet(dense,constrained,tolerance)){++constrainedMismatch;++fileConstrainedMismatch;}
+            int localCounts[8]={0,0,0,0,0,0,0,0};
+            for(std::size_t i=0;i<dense.size();++i){
+                const int mask=regionMask(dense[i],bx,by,d);
+                ++rootsByRegion[mask];++localCounts[mask];
+                if(mask==0)++rootsOutsideAllCircles;
             }
+            for(int mask=0;mask<8;++mask)if(localCounts[mask]>1)++samplesWithMultipleRootsInRegion[mask];
         }
-        std::cout<<files[f]<<": "<<rows.size()<<" samples; mismatches="<<fileMismatch
-                 <<"; converged seeds="<<fileConverged
-                 <<"; roots leaving start region="<<fileCrossed<<"\n";
+        std::cout<<files[f]<<": "<<rows.size()<<" samples; dense-vs-unconstrained mismatches="
+                 <<fileUnconstrainedMismatch<<"; dense-vs-constrained mismatches="
+                 <<fileConstrainedMismatch<<"\\n";
     }
     std::cout<<"TOTAL samples="<<total<<", dense roots="<<denseRoots
-             <<", seven-region roots="<<sevenRoots
-             <<", non-empty regions="<<regions
-             <<", converged seeds="<<converged
-             <<", region exits="<<crossed
-             <<", samples without seven-region root="<<noSevenResult
-             <<", mismatching samples="<<mismatchSamples<<"\n";
+             <<", unconstrained seven-region roots="<<unconstrainedRoots
+             <<", constrained seven-region roots="<<constrainedRoots<<"\\n";
+    std::cout<<"Unconstrained: converged seeds="<<unconstrainedConverged
+             <<", roots leaving start region="<<unconstrainedCrossings
+             <<", mismatching samples="<<unconstrainedMismatch<<"\\n";
+    std::cout<<"Constrained: non-empty regions="<<nonEmptyRegions
+             <<", converged seeds="<<convergedConstrained
+             <<", blocked by region boundary="<<unconvergedBoundary
+             <<", mismatching samples="<<constrainedMismatch<<"\\n";
+    std::cout<<"Dense roots by region mask (0 means outside all three circles):\\n";
+    for(int mask=0;mask<8;++mask)
+        std::cout<<"  mask "<<mask<<": roots="<<rootsByRegion[mask]
+                 <<", samples with multiple roots in region="<<samplesWithMultipleRootsInRegion[mask]<<"\\n";
+    std::cout<<"Dense roots outside all circles="<<rootsOutsideAllCircles<<"\\n";
     return 0;
 }
