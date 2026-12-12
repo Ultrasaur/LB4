@@ -392,9 +392,20 @@ bool StationaryPointTracker::findCentralCurvePoint(
 {
     std::vector<StationaryPoint2D> current;
     const bool found = findStationaryPoints(bx, by, d, current, previous_);
-    if (!current.empty()) previous_ = current;
-    if (!found) return false;
-    return buildCentralCurvePoint(bx, by, d, selected, curve, current);
+    if (found)
+    {
+        previous_ = current;
+        if (buildCentralCurvePoint(bx, by, d, selected, curve, current))
+            return true;
+    }
+
+    // A coarse warm-start search can miss a root when the measurement geometry
+    // changes. Retry with the full initial grid before reporting a failure.
+    std::vector<StationaryPoint2D> fullSearch;
+    if (!findStationaryPoints(bx, by, d, fullSearch))
+        return false;
+    previous_ = fullSearch;
+    return buildCentralCurvePoint(bx, by, d, selected, curve, fullSearch);
 }
 
 void StationaryPointTracker::reset()
