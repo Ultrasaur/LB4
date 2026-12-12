@@ -35,9 +35,10 @@ bool findStationaryPoints(const double beaconX[3],
                           std::vector<StationaryPoint2D>& points,
                           const std::vector<StationaryPoint2D>& previous);
 
-// Selects the lowest-objective saddle whose two descending branches terminate
-// at distinct local minima. Returns the point on that open curve nearest to
-// the inverse-objective weighted mean of the two minima.
+// Selects the lowest-objective saddle. If its branches reach distinct minima,
+// returns the inverse-objective weighted point on the open connecting curve.
+// If both branches reach the same minimum, uses the longer open branch and
+// returns its arc-length midpoint.
 bool findCentralCurvePoint(const double beaconX[3],
                            const double beaconY[3],
                            const double distances[3],
