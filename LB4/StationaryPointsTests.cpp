@@ -84,10 +84,10 @@ int main()
     std::vector<CurvePoint2D> curve;
     if (!findCentralCurvePoint(bx, by, distances, selected, &curve))
     {
-        std::cerr << "Could not construct a central curve between minima\n";
+        std::cerr << "Could not construct the Hermite curve through the selected saddle and minima\n";
         return 4;
     }
-    if (curve.size() < 3 || !std::isfinite(selected.x) ||
+    if (curve.size() != 101 || !std::isfinite(selected.x) ||
         !std::isfinite(selected.y))
     {
         std::cerr << "Central curve result is invalid\n";
@@ -118,8 +118,19 @@ int main()
             containsBestSaddle = true;
     if (!containsBestSaddle)
     {
-        std::cerr << "Central curve does not pass through the lowest-error saddle\n";
+        std::cerr << "Hermite curve does not pass through the lowest-error saddle\n";
         return 13;
+    }
+
+    // The Hermite interpolant must begin and end at two distinct minima.
+    // The selected saddle is the shared midpoint sample (index 50).
+    if (distance(curve.front().x, curve.front().y,
+                 curve.back().x, curve.back().y) < 1e-6 ||
+        distance(curve[50].x, curve[50].y,
+                 points[bestSaddle].x, points[bestSaddle].y) > 1e-8)
+    {
+        std::cerr << "Hermite curve endpoints or saddle sample are invalid\n";
+        return 14;
     }
 
     // Independently reproduce the agreed inverse-objective weighted target:
