@@ -37,10 +37,10 @@ bool findStationaryPoints(const double beaconX[3],
                           const std::vector<StationaryPoint2D>& previous);
 
 // If exactly one local minimum is found, returns that minimum.
-// If several minima are found, traces open curves whose saddle branches
-// connect distinct minima. For each minimum, F is the sum of squared range
+// If several minima are found, selects the saddle with the smallest F and
+// traces only its two descending branches, provided they connect distinct minima. For each minimum, F is the sum of squared range
 // residuals and w=1/(F+1e-9). The weighted coordinate mean of all minima is
-// projected onto the nearest constructed curve. With one minimum, that
+// projected onto that single curve. With one minimum, that
 // minimum itself is returned.
 bool findCentralCurvePoint(const double beaconX[3],
                            const double beaconY[3],
