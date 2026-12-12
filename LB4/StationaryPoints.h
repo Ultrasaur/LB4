@@ -21,14 +21,14 @@ struct CurvePoint2D
 };
 
 // Finds stationary points of the squared range-residual objective by
-// multi-start damped least-squares solution of grad(F) = 0.
+// multi-start damped Newton root-finding for grad(F) = 0.
 bool findStationaryPoints(const double beaconX[3],
                           const double beaconY[3],
                           const double distances[3],
                           std::vector<StationaryPoint2D>& points);
 
-// Warm-started variant for sequential measurements. Every call uses the same
-// dense 17x17 global grid; previous roots and their perturbations are
+// Warm-started variant for sequential measurements. Every call uses an
+// adaptive multistart grid; previous roots and their perturbations are
 // additional seeds, never a substitute for global coverage.
 bool findStationaryPoints(const double beaconX[3],
                           const double beaconY[3],
@@ -44,15 +44,15 @@ struct SevenRegionSearchStats
     int blockedAtRegionBoundary;
 };
 
-// Experimental alternative: runs the same damped grad(F)=0 solver from one
-// geometric seed in each non-empty bounded circle-arrangement region.
+// Experimental alternative: runs the damped Newton grad(F)=0 solver from
+// one geometric seed in each non-empty bounded circle-arrangement region.
 bool findStationaryPointsSevenRegion(const double beaconX[3],
                                      const double beaconY[3],
                                      const double distances[3],
                                      std::vector<StationaryPoint2D>& points,
                                      SevenRegionSearchStats& stats);
 
-// Same experiment, but every LM line-search segment is constrained to remain
+// Same experiment, but every Newton line-search segment is constrained to remain
 // inside the geometric region containing its initial seed.
 bool findStationaryPointsSevenRegionConstrained(const double beaconX[3],
                                                 const double beaconY[3],
@@ -60,12 +60,9 @@ bool findStationaryPointsSevenRegionConstrained(const double beaconX[3],
                                                 std::vector<StationaryPoint2D>& points,
                                                 SevenRegionSearchStats& stats);
 
-// If exactly one local minimum is found, returns that minimum.
-// If several minima are found, traces open curves whose saddle branches
-// connect distinct minima. For each minimum, F is the sum of squared range
-// residuals and w=1/(F+1e-9). The weighted coordinate mean of all minima is
-// projected onto the nearest constructed curve. With one minimum, that
-// minimum itself is returned.
+// If exactly one local minimum is found, returns that minimum. If several
+// minima are found, traces descending branches from connecting saddles and
+// selects the connecting saddle with the smallest squared range error F.
 bool findCentralCurvePoint(const double beaconX[3],
                            const double beaconY[3],
                            const double distances[3],
