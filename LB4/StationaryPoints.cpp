@@ -257,6 +257,79 @@ bool findStationaryPoints(const double bx[3], const double by[3],
     return !points.empty();
 }
 
+
+struct RegionCircle { double x, y, r; };
+struct RegionSeed { double x, y; int mask; };
+
+int circleRegionMask(double x, double y, const RegionCircle circles[3])
+{
+    int mask = 0;
+    for (int i = 0; i < 3; ++i) {
+        const double dx = x - circles[i].x, dy = y - circles[i].y;
+        if (dx * dx + dy * dy < circles[i].r * circles[i].r) mask |= (1 << i);
+    }
+    return mask;
+}
+
+void addRegionCircleIntersections(const RegionCircle& a, const RegionCircle& b,
+                                  std::vector<double>& angles)
+{
+    const double dx=b.x-a.x, dy=b.y-a.y, distance=std::hypot(dx,dy);
+    if (distance < 1e-12 || distance > a.r+b.r ||
+        distance < std::fabs(a.r-b.r)) return;
+    const double along=(a.r*a.r-b.r*b.r+distance*distance)/(2.0*distance);
+    double h2=a.r*a.r-along*along;
+    if (h2 < -1e-9) return;
+    h2=std::max(0.0,h2);
+    const double h=std::sqrt(h2);
+    const double baseX=a.x+along*dx/distance, baseY=a.y+along*dy/distance;
+    const double offX=-dy*h/distance, offY=dx*h/distance;
+    angles.push_back(std::atan2(baseY+offY-a.y,baseX+offX-a.x));
+    if (h>1e-10) angles.push_back(std::atan2(baseY-offY-a.y,baseX-offX-a.x));
+}
+
+// Uses the same geometric construction as the existing seven-region fallback:
+// a representative point is chosen well inside each non-empty bounded
+// circle-arrangement region. The unbounded mask 0 is deliberately excluded.
+std::vector<RegionSeed> buildSevenRegionSeeds(const double bx[3], const double by[3],
+                                              const double d[3])
+{
+    const double pi=3.14159265358979323846;
+    RegionCircle circles[3];
+    double scale=1.0;
+    for(int i=0;i<3;++i){circles[i]=RegionCircle{bx[i],by[i],d[i]};scale=std::max(scale,d[i]);}
+    RegionSeed best[8];
+    double bestMargin[8];
+    bool have[8]={false,false,false,false,false,false,false,false};
+    for(int i=0;i<8;++i)bestMargin[i]=-1.0;
+    const double offsets[]={1e-5,1e-4,1e-3,1e-2,0.05,0.1,0.2,0.35};
+    for(int c=0;c<3;++c){
+        std::vector<double> angles;
+        for(int other=0;other<3;++other)if(other!=c)
+            addRegionCircleIntersections(circles[c],circles[other],angles);
+        if(angles.size()<2)continue;
+        std::sort(angles.begin(),angles.end());
+        for(std::size_t k=0;k<angles.size();++k){
+            double a0=angles[k],a1=angles[(k+1)%angles.size()];
+            if(k+1==angles.size())a1+=2.0*pi;
+            const double angle=0.5*(a0+a1),ux=std::cos(angle),uy=std::sin(angle);
+            for(int side=-1;side<=1;side+=2)for(std::size_t q=0;q<sizeof(offsets)/sizeof(offsets[0]);++q){
+                const double radius=circles[c].r+side*offsets[q]*scale;
+                if(radius<=0.0)continue;
+                const double x=circles[c].x+radius*ux,y=circles[c].y+radius*uy;
+                const int mask=circleRegionMask(x,y,circles);
+                if(mask==0)continue;
+                double margin=std::numeric_limits<double>::infinity();
+                for(int j=0;j<3;++j)margin=std::min(margin,std::fabs(std::hypot(x-circles[j].x,y-circles[j].y)-circles[j].r));
+                if(margin>bestMargin[mask]){bestMargin[mask]=margin;best[mask]=RegionSeed{x,y,mask};have[mask]=true;}
+            }
+        }
+    }
+    std::vector<RegionSeed> result;
+    for(int mask=1;mask<8;++mask)if(have[mask])result.push_back(best[mask]);
+    return result;
+}
+
 static bool buildCentralCurvePoint(const double bx[3], const double by[3],
                                   const double d[3], CurvePoint2D& selected,
                                   std::vector<CurvePoint2D>* outputCurve,
@@ -398,6 +471,39 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
                 curves[bestCurveIndex][i].x, curves[bestCurveIndex][i].y});
     }
     return true;
+}
+
+
+bool findStationaryPointsSevenRegion(const double bx[3], const double by[3],
+                                     const double d[3],
+                                     std::vector<StationaryPoint2D>& points,
+                                     SevenRegionSearchStats& stats)
+{
+    points.clear();
+    stats=SevenRegionSearchStats{0,0,0};
+    double maxDistance=0.0;
+    for(int i=0;i<3;++i){
+        if(!std::isfinite(bx[i])||!std::isfinite(by[i])||!std::isfinite(d[i])||d[i]<=0.0)return false;
+        maxDistance=std::max(maxDistance,d[i]);
+    }
+    const double scale=std::max(1.0,maxDistance);
+    const std::vector<RegionSeed> seeds=buildSevenRegionSeeds(bx,by,d);
+    stats.nonEmptyRegions=static_cast<int>(seeds.size());
+    for(std::size_t i=0;i<seeds.size();++i){
+        Vec2 stationary;
+        if(!solveFromSeed(Vec2{seeds[i].x,seeds[i].y},bx,by,d,scale,stationary))continue;
+        ++stats.convergedSeeds;
+        const int finalMask=circleRegionMask(stationary.x,stationary.y,
+            (const RegionCircle[3]){{bx[0],by[0],d[0]},{bx[1],by[1],d[1]},{bx[2],by[2],d[2]}});
+        if(finalMask!=seeds[i].mask)++stats.convergedOutsideStartRegion;
+        addUnique(points,stationary,bx,by,d,scale);
+    }
+    std::sort(points.begin(),points.end(),[](const StationaryPoint2D& a,const StationaryPoint2D& b){
+        if(a.value!=b.value)return a.value<b.value;
+        if(a.x!=b.x)return a.x<b.x;
+        return a.y<b.y;
+    });
+    return !points.empty();
 }
 
 bool findCentralCurvePoint(const double bx[3], const double by[3],
