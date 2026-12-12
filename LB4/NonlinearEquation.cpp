@@ -62,11 +62,6 @@ bool chordMethod(const std::function<double(double)>& function,
             lastReplaced = 1;
         }
 
-        if (right - left <= epsilon)
-        {
-            root = 0.5 * (left + right);
-            return std::isfinite(root);
-        }
     }
     return false;
 }
