@@ -394,6 +394,15 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
     return true;
 }
 
+bool findCentralCurvePoint(const double bx[3], const double by[3],
+                           const double d[3], CurvePoint2D& selected,
+                           std::vector<CurvePoint2D>* outputCurve)
+{
+    std::vector<StationaryPoint2D> points;
+    if (!findStationaryPoints(bx, by, d, points)) return false;
+    return buildCentralCurvePoint(bx, by, d, selected, outputCurve, points);
+}
+
 bool StationaryPointTracker::findCentralCurvePoint(
     const double bx[3], const double by[3], const double d[3],
     CurvePoint2D& selected, std::vector<CurvePoint2D>* curve)
