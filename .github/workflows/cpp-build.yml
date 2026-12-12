@@ -4,7 +4,7 @@ on:
   push:
     branches: [master, "feature/**", "experiment/**"]
   pull_request:
-    branches: [master]
+    branches: [master, "feature/stationary-points"]
 
 jobs:
   build-and-smoke-test:
