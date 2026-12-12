@@ -27,6 +27,14 @@ bool findStationaryPoints(const double beaconX[3],
                           const double distances[3],
                           std::vector<StationaryPoint2D>& points);
 
+// Warm-started variant for sequential measurements. Previous roots are used
+// as seeds together with a coarser global grid.
+bool findStationaryPoints(const double beaconX[3],
+                          const double beaconY[3],
+                          const double distances[3],
+                          std::vector<StationaryPoint2D>& points,
+                          const std::vector<StationaryPoint2D>& previous);
+
 // Selects the lowest-objective saddle whose two descending branches terminate
 // at distinct local minima. Returns the point on that open curve nearest to
 // the inverse-objective weighted mean of the two minima.
@@ -35,5 +43,18 @@ bool findCentralCurvePoint(const double beaconX[3],
                            const double distances[3],
                            CurvePoint2D& selected,
                            std::vector<CurvePoint2D>* curve = 0);
+
+class StationaryPointTracker
+{
+public:
+    bool findCentralCurvePoint(const double beaconX[3],
+                               const double beaconY[3],
+                               const double distances[3],
+                               CurvePoint2D& selected,
+                               std::vector<CurvePoint2D>* curve = 0);
+    void reset();
+private:
+    std::vector<StationaryPoint2D> previous_;
+};
 
 #endif
