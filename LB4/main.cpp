@@ -77,7 +77,8 @@ static std::vector<double> getColumn(
 }
 
 static bool calculateTrajectory(const std::vector<std::array<double, 3> >& readings,
-                                Trajectory& trajectory)
+                                Trajectory& trajectory,
+                                const std::string& seriesName)
 {
     Car car;
     car.setBeacon(0, Beacon("Lirien", 1.0, 2.0, 0.0));
@@ -94,8 +95,8 @@ static bool calculateTrajectory(const std::vector<std::array<double, 3> >& readi
 
         if (!car.calculateCoordinates())
         {
-            std::cerr << "Coordinate calculation failed at step "
-                      << (i + 1) << '\n';
+            std::cerr << "Central-curve calculation failed for " << seriesName
+                      << " at step " << (i + 1) << '\n';
             return false;
         }
         trajectory.push_back(Point{car.getX(), car.getY()});
@@ -200,9 +201,10 @@ int main()
             }
         }
 
-        if (!calculateTrajectory(readings, raw[car]) ||
-            !calculateTrajectory(filtered, ema[car]) ||
-            !calculateTrajectory(filtered3, ema3[car]))
+        const std::string carName = "D4" + std::to_string(car + 1);
+        if (!calculateTrajectory(readings, raw[car], carName + " raw") ||
+            !calculateTrajectory(filtered, ema[car], carName + " EMA-1") ||
+            !calculateTrajectory(filtered3, ema3[car], carName + " EMA-3"))
             return 1;
 
         std::string output = "trajectory_D4" + std::to_string(car + 1) + ".csv";
