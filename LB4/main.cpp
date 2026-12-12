@@ -228,7 +228,7 @@ int main()
         }
         std::cout << filenames[car] << ": " << readings.size()
                   << " measurements processed -> " << output << '\n';
-        std::cout << "Seven-region fallback count: "
+        std::cout << "Newton minimum fallback count: "
                   << fallbackCount << " / " << readings.size() << '\n';
     }
 
