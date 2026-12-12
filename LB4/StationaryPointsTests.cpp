@@ -66,7 +66,16 @@ int main()
     };
     if (!tracker.findCentralCurvePoint(bx, by, nextDistances, tracked))
     {
-        std::cerr << "Tracker failed on the second D41 sample\n";
+        std::vector<StationaryPoint2D> nextPoints;
+        findStationaryPoints(bx, by, nextDistances, nextPoints);
+        std::cerr << "Tracker failed on the second D41 sample; roots="
+                  << nextPoints.size() << '\\n';
+        for (std::size_t i = 0; i < nextPoints.size(); ++i)
+            std::cerr << "next stationary: " << nextPoints[i].x << "; "
+                      << nextPoints[i].y << "; F=" << nextPoints[i].value
+                      << "; type=" << nextPoints[i].classification
+                      << "; eigenvalues=" << nextPoints[i].eigenvalue1
+                      << ", " << nextPoints[i].eigenvalue2 << '\\n';
         return 6;
     }
     std::cout << "tracker second sample: " << tracked.x << "; " << tracked.y << '\\n';
