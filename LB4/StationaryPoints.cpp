@@ -259,56 +259,56 @@ bool findStationaryPoints(const double bx[3], const double by[3],
 static bool buildCentralCurvePoint(const double bx[3], const double by[3],
                                   const double d[3], CurvePoint2D& selected,
                                   std::vector<CurvePoint2D>* outputCurve,
-                                  const std::vector<StationaryPoint2D>& points);
-
-bool findCentralCurvePoint(const double bx[3], const double by[3],
-                           const double d[3], CurvePoint2D& selected,
-                           std::vector<CurvePoint2D>* outputCurve)
-{
-    std::vector<StationaryPoint2D> points;
-    if (!findStationaryPoints(bx, by, d, points)) return false;
-    return buildCentralCurvePoint(bx, by, d, selected, outputCurve, points);
-}
-
-static bool buildCentralCurvePoint(const double bx[3], const double by[3],
-                                  const double d[3], CurvePoint2D& selected,
-                                  std::vector<CurvePoint2D>* outputCurve,
                                   const std::vector<StationaryPoint2D>& points)
 {
-
     std::vector<std::size_t> minima;
     for (std::size_t i = 0; i < points.size(); ++i)
         if (points[i].classification == 1) minima.push_back(i);
+
     if (minima.empty()) return false;
 
-    double scale = std::max(d[0], std::max(d[1], d[2]));
-    bool found = false;
-    double bestSaddleValue = std::numeric_limits<double>::infinity();
-    std::vector<Vec2> bestCurve;
-    std::size_t bestMinimumA = minima.size(), bestMinimumB = minima.size();
-    bool bestUsesSingleMinimum = false;
+    // A single minimum is already the required representative point.
+    // No saddle tracing or artificial midpoint is appropriate in this case.
+    if (minima.size() == 1)
+    {
+        const StationaryPoint2D& minimum = points[minima[0]];
+        selected = CurvePoint2D{minimum.x, minimum.y};
+        if (outputCurve)
+        {
+            outputCurve->clear();
+            outputCurve->push_back(selected);
+        }
+        return true;
+    }
 
+    const double scale = std::max(d[0], std::max(d[1], d[2]));
+    const double offset = 1e-4 * (1.0 + scale);
+    const double endpointTolerance = 1e-3 * (1.0 + scale);
+
+    // Build every open curve traced from a saddle whose two descending
+    // branches terminate at two different detected minima.
+    std::vector<std::vector<Vec2> > curves;
     for (std::size_t s = 0; s < points.size(); ++s)
     {
-        if (points[s].classification != 0 ||
-            !(points[s].eigenvalue1 < 0.0 && points[s].eigenvalue2 > 0.0))
+        if (!(points[s].eigenvalue1 < 0.0 && points[s].eigenvalue2 > 0.0))
             continue;
 
-        // Reconstruct the Hessian's negative-eigenvalue direction.
         Evaluation e;
-        Vec2 saddle = Vec2{points[s].x, points[s].y};
+        const Vec2 saddle = Vec2{points[s].x, points[s].y};
         if (!evaluate(saddle, bx, by, d, e)) continue;
+
         const double lambda = points[s].eigenvalue1;
         Vec2 direction;
         if (std::fabs(e.h01) > 1e-12)
             direction = Vec2{e.h01, lambda - e.h00};
         else
             direction = (e.h00 <= e.h11) ? Vec2{1.0, 0.0} : Vec2{0.0, 1.0};
+
         const double directionNorm = norm(direction);
         if (directionNorm < 1e-15) continue;
-        direction.x /= directionNorm; direction.y /= directionNorm;
+        direction.x /= directionNorm;
+        direction.y /= directionNorm;
 
-        const double offset = 1e-4 * (1.0 + scale);
         std::vector<Vec2> branchA, branchB;
         Vec2 endA, endB;
         if (!descend(Vec2{saddle.x + offset * direction.x,
@@ -330,108 +330,69 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
             if (da < distA) { distA = da; minA = k; }
             if (db < distB) { distB = db; minB = k; }
         }
-        if (minA == minima.size() || minB == minima.size() ||
-            distA > 1e-3 * (1.0 + scale) || distB > 1e-3 * (1.0 + scale))
+
+        if (minA == minima.size() || minB == minima.size() || minA == minB ||
+            distA > endpointTolerance || distB > endpointTolerance)
             continue;
 
-        if (points[s].value >= bestSaddleValue) continue;
-        std::vector<Vec2> candidate;
-        if (minA != minB)
-        {
-            // Two distinct minima: join both descending branches through the
-            // saddle to form the full open minimum-to-minimum curve.
-            for (std::size_t i = branchA.size(); i > 0; --i)
-                candidate.push_back(branchA[i - 1]);
-            candidate.push_back(saddle);
-            for (std::size_t i = 0; i < branchB.size(); ++i)
-                candidate.push_back(branchB[i]);
-            bestUsesSingleMinimum = false;
-        }
-        else
-        {
-            // Both branches return to the same minimum. Keep the longer branch
-            // as an open minimum-to-saddle curve instead of closing it back
-            // onto the minimum.
-            const std::vector<Vec2>& branch =
-                branchA.size() >= branchB.size() ? branchA : branchB;
-            for (std::size_t i = branch.size(); i > 0; --i)
-                candidate.push_back(branch[i - 1]);
-            candidate.push_back(saddle);
-            bestUsesSingleMinimum = true;
-        }
-        bestCurve.swap(candidate);
-        bestMinimumA = minima[minA];
-        bestMinimumB = minima[minB];
-        bestSaddleValue = points[s].value;
-        found = true;
-    }
-    if (!found || bestCurve.size() < 3) return false;
+        std::vector<Vec2> curve;
+        curve.reserve(branchA.size() + branchB.size() + 1);
+        for (std::size_t i = branchA.size(); i > 0; --i)
+            curve.push_back(branchA[i - 1]);
+        curve.push_back(saddle);
+        for (std::size_t i = 0; i < branchB.size(); ++i)
+            curve.push_back(branchB[i]);
 
-    Vec2 bestProjection = bestCurve[0];
-    if (bestUsesSingleMinimum)
-    {
-        // With only one distinct minimum, the open curve ends at the saddle.
-        // Choose its arc-length midpoint rather than returning the minimum.
-        double totalLength = 0.0;
-        for (std::size_t i = 1; i < bestCurve.size(); ++i)
-            totalLength += norm(Vec2{bestCurve[i].x - bestCurve[i - 1].x,
-                                     bestCurve[i].y - bestCurve[i - 1].y});
-        double remaining = 0.5 * totalLength;
-        for (std::size_t i = 1; i < bestCurve.size(); ++i)
-        {
-            const Vec2 delta = Vec2{bestCurve[i].x - bestCurve[i - 1].x,
-                                    bestCurve[i].y - bestCurve[i - 1].y};
-            const double length = norm(delta);
-            if (remaining <= length && length > 1e-15)
-            {
-                const double t = remaining / length;
-                bestProjection = Vec2{bestCurve[i - 1].x + t * delta.x,
-                                      bestCurve[i - 1].y + t * delta.y};
-                break;
-            }
-            remaining -= length;
-        }
+        if (curve.size() >= 3) curves.push_back(curve);
     }
-    else
+
+    if (curves.empty()) return false;
+
+    // The target is the inverse-error weighted mean of ALL detected minima.
+    // Project it onto every constructed open curve and retain the nearest
+    // projection. Thus no single saddle or minimum pair is privileged.
+    double weightedX = 0.0, weightedY = 0.0, weightSum = 0.0;
+    for (std::size_t i = 0; i < minima.size(); ++i)
     {
-        // Inverse-objective weights bias the target toward the more accurate
-        // minimum; projection onto the open curve keeps the result on it.
-        double weightedX = 0.0, weightedY = 0.0, weightSum = 0.0;
-        const std::size_t selectedMinima[2] = {bestMinimumA, bestMinimumB};
-        for (int i = 0; i < 2; ++i)
-        {
-            const StationaryPoint2D& m = points[selectedMinima[i]];
-            const double weight = 1.0 / (m.value + 1e-9);
-            weightedX += weight * m.x;
-            weightedY += weight * m.y;
-            weightSum += weight;
-        }
-        const Vec2 target = Vec2{weightedX / weightSum, weightedY / weightSum};
-        double bestDistance = std::numeric_limits<double>::infinity();
-        for (std::size_t i = 1; i < bestCurve.size(); ++i)
+        const StationaryPoint2D& minimum = points[minima[i]];
+        const double weight = 1.0 / (minimum.value + 1e-9);
+        weightedX += weight * minimum.x;
+        weightedY += weight * minimum.y;
+        weightSum += weight;
+    }
+    if (!(weightSum > 0.0) || !std::isfinite(weightSum)) return false;
+    const Vec2 target = Vec2{weightedX / weightSum, weightedY / weightSum};
+
+    double bestDistance = std::numeric_limits<double>::infinity();
+    Vec2 bestProjection = Vec2{0.0, 0.0};
+    std::size_t bestCurveIndex = curves.size();
+    for (std::size_t c = 0; c < curves.size(); ++c)
+    {
+        for (std::size_t i = 1; i < curves[c].size(); ++i)
         {
             Vec2 projection;
-            const double distance = segmentDistanceSquared(target, bestCurve[i - 1],
-                                                            bestCurve[i], projection);
+            const double distance = segmentDistanceSquared(
+                target, curves[c][i - 1], curves[c][i], projection);
             if (distance < bestDistance)
             {
                 bestDistance = distance;
                 bestProjection = projection;
+                bestCurveIndex = c;
             }
         }
     }
-    selected = CurvePoint2D{bestProjection.x, bestProjection.y};
+    if (bestCurveIndex == curves.size()) return false;
 
+    selected = CurvePoint2D{bestProjection.x, bestProjection.y};
     if (outputCurve)
     {
         outputCurve->clear();
-        for (std::size_t i = 0; i < bestCurve.size(); ++i)
-            outputCurve->push_back(CurvePoint2D{bestCurve[i].x, bestCurve[i].y});
+        for (std::size_t i = 0; i < curves[bestCurveIndex].size(); ++i)
+            outputCurve->push_back(CurvePoint2D{
+                curves[bestCurveIndex][i].x, curves[bestCurveIndex][i].y});
     }
     return true;
 }
-
-
 
 bool StationaryPointTracker::findCentralCurvePoint(
     const double bx[3], const double by[3], const double d[3],
