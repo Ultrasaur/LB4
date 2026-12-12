@@ -389,13 +389,40 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
     }
     if (bestCurveIndex == curves.size()) return false;
 
-    selected = CurvePoint2D{bestProjection.x, bestProjection.y};
     if (outputCurve)
     {
         outputCurve->clear();
         for (std::size_t i = 0; i < curves[bestCurveIndex].size(); ++i)
             outputCurve->push_back(CurvePoint2D{
                 curves[bestCurveIndex][i].x, curves[bestCurveIndex][i].y});
+
+        // Define the returned point against the exact polyline exposed to the
+        // caller. This keeps the selected coordinate and outputCurve in sync,
+        // including when several candidate curves have nearly equal distances.
+        double returnedCurveBestDistance =
+            std::numeric_limits<double>::infinity();
+        Vec2 returnedCurveProjection = bestProjection;
+        for (std::size_t i = 1; i < outputCurve->size(); ++i)
+        {
+            Vec2 projection;
+            const double distance = segmentDistanceSquared(
+                target,
+                Vec2{(*outputCurve)[i - 1].x, (*outputCurve)[i - 1].y},
+                Vec2{(*outputCurve)[i].x, (*outputCurve)[i].y},
+                projection);
+            if (distance < returnedCurveBestDistance)
+            {
+                returnedCurveBestDistance = distance;
+                returnedCurveProjection = projection;
+            }
+        }
+        if (!std::isfinite(returnedCurveBestDistance)) return false;
+        selected = CurvePoint2D{
+            returnedCurveProjection.x, returnedCurveProjection.y};
+    }
+    else
+    {
+        selected = CurvePoint2D{bestProjection.x, bestProjection.y};
     }
     return true;
 }
