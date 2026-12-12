@@ -44,7 +44,6 @@ bool solveFromSeed(Vec2 seed, const double bx[3], const double by[3],
     Vec2 p = seed;
     Evaluation e;
     if (!evaluate(p, bx, by, d, e)) return false;
-    double lambda = 1e-6;
     const double tolerance = 1e-8 * (1.0 + scale);
 
     for (int iteration = 0; iteration < 250; ++iteration)
@@ -52,45 +51,41 @@ bool solveFromSeed(Vec2 seed, const double bx[3], const double by[3],
         const double gnorm = norm(e.gradient);
         if (gnorm <= tolerance) { answer = p; return true; }
 
-        // Levenberg damping is applied to the normal equations for the
-        // two-component equation grad(F)=0, so indefinite Hessians are allowed.
-        const double a = e.h00 * e.h00 + e.h01 * e.h01 + lambda;
-        const double b = e.h01 * (e.h00 + e.h11);
-        const double c = e.h01 * e.h01 + e.h11 * e.h11 + lambda;
-        const double rhs0 = -(e.h00 * e.gradient.x + e.h01 * e.gradient.y);
-        const double rhs1 = -(e.h01 * e.gradient.x + e.h11 * e.gradient.y);
-        const double det = a * c - b * b;
-        if (!std::isfinite(det) || std::fabs(det) < 1e-24)
-        {
-            lambda *= 10.0;
-            if (lambda > 1e12) return false;
-            continue;
-        }
-        const Vec2 step = Vec2{(rhs0 * c - b * rhs1) / det,
-                               (a * rhs1 - b * rhs0) / det};
+        // Newton's method applied directly to the system grad(F)=0.
+        // The exact Hessian is the Jacobian of this two-equation system.
+        const double det = e.h00 * e.h11 - e.h01 * e.h01;
+        const double hessianScale = std::max(1.0,
+            std::max(std::fabs(e.h00), std::max(std::fabs(e.h01),
+                                                std::fabs(e.h11))));
+        if (!std::isfinite(det) ||
+            std::fabs(det) <= 1e-14 * hessianScale * hessianScale)
+            return false;
+
+        const Vec2 step = Vec2{
+            (-e.h11 * e.gradient.x + e.h01 * e.gradient.y) / det,
+            ( e.h01 * e.gradient.x - e.h00 * e.gradient.y) / det
+        };
         if (!std::isfinite(step.x) || !std::isfinite(step.y)) return false;
 
+        // Backtracking only safeguards the Newton iteration; it does not
+        // alter the Newton direction or introduce a least-squares method.
         bool accepted = false;
-        for (int backtrack = 0; backtrack < 18; ++backtrack)
+        for (int backtrack = 0; backtrack < 24; ++backtrack)
         {
             const double factor = std::ldexp(1.0, -backtrack);
-            Vec2 candidate = Vec2{p.x + factor * step.x, p.y + factor * step.y};
+            const Vec2 candidate = Vec2{
+                p.x + factor * step.x, p.y + factor * step.y};
             Evaluation next;
             if (evaluate(candidate, bx, by, d, next) &&
                 norm(next.gradient) < gnorm)
             {
                 p = candidate;
                 e = next;
-                lambda = std::max(1e-12, lambda * 0.3);
                 accepted = true;
                 break;
             }
         }
-        if (!accepted)
-        {
-            lambda *= 10.0;
-            if (lambda > 1e12) return false;
-        }
+        if (!accepted) return false;
     }
     if (evaluate(p, bx, by, d, e) && norm(e.gradient) <= 10.0 * tolerance)
     {
@@ -210,7 +205,7 @@ bool findStationaryPoints(const double bx[3], const double by[3],
     minX -= maxDistance; maxX += maxDistance;
     minY -= maxDistance; maxY += maxDistance;
 
-    // Every measurement receives the same dense global search (17 x 17 seeds).
+    // Every measurement receives the same dense global search (17 x 17 seeds) using Newton's method.
     // Warm starts are additional seeds, never a replacement for global coverage.
     // This reduces the risk that a valid warm-start result hides newly appeared
     // minima or saddles elsewhere in the admissible search region.
@@ -286,14 +281,21 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
     const double offset = 1e-4 * (1.0 + scale);
     const double endpointTolerance = 1e-3 * (1.0 + scale);
 
-    // Build every open curve traced from a saddle whose two descending
-    // branches terminate at two different detected minima.
-    std::vector<std::vector<Vec2> > curves;
+    // Select exactly one saddle: the saddle with the smallest objective
+    // value. No alternative saddle is used if its branches fail to connect.
+    std::size_t selectedSaddle = points.size();
     for (std::size_t s = 0; s < points.size(); ++s)
     {
         if (!(points[s].eigenvalue1 < 0.0 && points[s].eigenvalue2 > 0.0))
             continue;
+        if (selectedSaddle == points.size() ||
+            points[s].value < points[selectedSaddle].value)
+            selectedSaddle = s;
+    }
+    if (selectedSaddle == points.size()) return false;
 
+    {
+        const std::size_t s = selectedSaddle;
         Evaluation e;
         const Vec2 saddle = Vec2{points[s].x, points[s].y};
         if (!evaluate(saddle, bx, by, d, e)) continue;
@@ -344,10 +346,15 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
         for (std::size_t i = 0; i < branchB.size(); ++i)
             curve.push_back(branchB[i]);
 
-        if (curve.size() >= 3) curves.push_back(curve);
-    }
+        // Snap the two ends to the stationary minima after confirming
+        // that the traced branches have converged sufficiently close.
+        curve.front() = Vec2{points[minima[minA]].x, points[minima[minA]].y};
+        curve.back() = Vec2{points[minima[minB]].x, points[minima[minB]].y};
+        if (curve.size() < 3) return false;
 
-    if (curves.empty()) return false;
+        // There is exactly one candidate curve because only the best saddle
+        // is permitted to seed its construction.
+        std::vector<Vec2> chosenCurve = curve;
 
     // The objective stored in StationaryPoint2D::value is
     // F = sum((range_i - distance_i)^2), i.e. squared range error.
@@ -371,30 +378,25 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
 
     double bestDistance = std::numeric_limits<double>::infinity();
     Vec2 bestProjection = Vec2{0.0, 0.0};
-    std::size_t bestCurveIndex = curves.size();
-    for (std::size_t c = 0; c < curves.size(); ++c)
+    for (std::size_t i = 1; i < chosenCurve.size(); ++i)
     {
-        for (std::size_t i = 1; i < curves[c].size(); ++i)
+        Vec2 projection;
+        const double distance = segmentDistanceSquared(
+            target, chosenCurve[i - 1], chosenCurve[i], projection);
+        if (distance < bestDistance)
         {
-            Vec2 projection;
-            const double distance = segmentDistanceSquared(
-                target, curves[c][i - 1], curves[c][i], projection);
-            if (distance < bestDistance)
-            {
-                bestDistance = distance;
-                bestProjection = projection;
-                bestCurveIndex = c;
-            }
+            bestDistance = distance;
+            bestProjection = projection;
         }
     }
-    if (bestCurveIndex == curves.size()) return false;
+    if (!std::isfinite(bestDistance)) return false;
 
     if (outputCurve)
     {
         outputCurve->clear();
-        for (std::size_t i = 0; i < curves[bestCurveIndex].size(); ++i)
+        for (std::size_t i = 0; i < chosenCurve.size(); ++i)
             outputCurve->push_back(CurvePoint2D{
-                curves[bestCurveIndex][i].x, curves[bestCurveIndex][i].y});
+                chosenCurve[i].x, chosenCurve[i].y});
 
         // Define the returned point against the exact polyline exposed to the
         // caller. This keeps the selected coordinate and outputCurve in sync,
