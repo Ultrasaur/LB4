@@ -187,6 +187,14 @@ double segmentDistanceSquared(Vec2 p, Vec2 a, Vec2 b, Vec2& projection)
 bool findStationaryPoints(const double bx[3], const double by[3],
                           const double d[3], std::vector<StationaryPoint2D>& points)
 {
+    const std::vector<StationaryPoint2D> empty;
+    return findStationaryPoints(bx, by, d, points, empty);
+}
+
+bool findStationaryPoints(const double bx[3], const double by[3],
+                          const double d[3], std::vector<StationaryPoint2D>& points,
+                          const std::vector<StationaryPoint2D>& previous)
+{
     points.clear();
     double maxDistance = 0.0;
     double minX = bx[0], maxX = bx[0], minY = by[0], maxY = by[0];
@@ -202,9 +210,10 @@ bool findStationaryPoints(const double bx[3], const double by[3],
     minX -= maxDistance; maxX += maxDistance;
     minY -= maxDistance; maxY += maxDistance;
 
-    // A deterministic multi-start grid. Boundary starts are included because
-    // some stationary points lie outside the triangle of beacon locations.
-    const int divisions = 10;
+    // First sample: dense deterministic grid. Later samples: warm starts from
+    // all previously detected roots, local perturbations, and a coarse global
+    // grid to retain some ability to discover roots that appear or move.
+    const int divisions = previous.empty() ? 10 : 4;
     for (int iy = 0; iy <= divisions; ++iy)
         for (int ix = 0; ix <= divisions; ++ix)
         {
@@ -216,6 +225,27 @@ bool findStationaryPoints(const double bx[3], const double by[3],
             if (solveFromSeed(seed, bx, by, d, scale, stationary))
                 addUnique(points, stationary, bx, by, d, scale);
         }
+
+    if (!previous.empty())
+    {
+        const double offset = 0.02 * (1.0 + scale);
+        for (std::size_t i = 0; i < previous.size(); ++i)
+        {
+            const Vec2 root = Vec2{previous[i].x, previous[i].y};
+            const Vec2 seeds[5] = {
+                root, Vec2{root.x + offset, root.y},
+                Vec2{root.x - offset, root.y},
+                Vec2{root.x, root.y + offset},
+                Vec2{root.x, root.y - offset}
+            };
+            for (int k = 0; k < 5; ++k)
+            {
+                Vec2 stationary;
+                if (solveFromSeed(seeds[k], bx, by, d, scale, stationary))
+                    addUnique(points, stationary, bx, by, d, scale);
+            }
+        }
+    }
 
     std::sort(points.begin(), points.end(),
         [](const StationaryPoint2D& a, const StationaryPoint2D& b) {
@@ -232,6 +262,17 @@ bool findCentralCurvePoint(const double bx[3], const double by[3],
 {
     std::vector<StationaryPoint2D> points;
     if (!findStationaryPoints(bx, by, d, points)) return false;
+    // Keep the implementation shared with the warm-started overload.
+    // The local lambda is not used; the overload below performs the actual
+    // construction from the already detected roots.
+    return findCentralCurvePoint(bx, by, d, selected, outputCurve, points);
+}
+
+static bool findCentralCurvePoint(const double bx[3], const double by[3],
+                                  const double d[3], CurvePoint2D& selected,
+                                  std::vector<CurvePoint2D>* outputCurve,
+                                  const std::vector<StationaryPoint2D>& points)
+{
 
     std::vector<std::size_t> minima;
     for (std::size_t i = 0; i < points.size(); ++i)
@@ -339,4 +380,31 @@ bool findCentralCurvePoint(const double bx[3], const double by[3],
             outputCurve->push_back(CurvePoint2D{bestCurve[i].x, bestCurve[i].y});
     }
     return true;
+}
+
+
+bool findCentralCurvePointWarm(const double bx[3], const double by[3],
+                               const double d[3], CurvePoint2D& selected,
+                               std::vector<CurvePoint2D>* curve,
+                               const std::vector<StationaryPoint2D>& previous,
+                               std::vector<StationaryPoint2D>& updated)
+{
+    if (!findStationaryPoints(bx, by, d, updated, previous)) return false;
+    return findCentralCurvePoint(bx, by, d, selected, curve, updated);
+}
+
+bool StationaryPointTracker::findCentralCurvePoint(
+    const double bx[3], const double by[3], const double d[3],
+    CurvePoint2D& selected, std::vector<CurvePoint2D>* curve)
+{
+    std::vector<StationaryPoint2D> current;
+    const bool found = findStationaryPoints(bx, by, d, current, previous_);
+    if (!current.empty()) previous_ = current;
+    if (!found) return false;
+    return findCentralCurvePoint(bx, by, d, selected, curve, current);
+}
+
+void StationaryPointTracker::reset()
+{
+    previous_.clear();
 }
