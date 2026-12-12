@@ -78,7 +78,8 @@ static std::vector<double> getColumn(
 
 static bool calculateTrajectory(const std::vector<std::array<double, 3> >& readings,
                                 Trajectory& trajectory,
-                                const std::string& seriesName)
+                                const std::string& seriesName,
+                                int& fallbackCount)
 {
     Car car;
     car.setBeacon(0, Beacon("Lirien", 1.0, 2.0, 0.0));
@@ -101,6 +102,7 @@ static bool calculateTrajectory(const std::vector<std::array<double, 3> >& readi
         }
         trajectory.push_back(Point{car.getX(), car.getY()});
     }
+    fallbackCount = car.getFallbackCount();
     return true;
 }
 
@@ -202,9 +204,10 @@ int main()
         }
 
         const std::string carName = "D4" + std::to_string(car + 1);
-        if (!calculateTrajectory(readings, raw[car], carName + " raw") ||
-            !calculateTrajectory(filtered, ema[car], carName + " EMA-1") ||
-            !calculateTrajectory(filtered3, ema3[car], carName + " EMA-3"))
+        int rawFallbacks = 0, emaFallbacks = 0, ema3Fallbacks = 0;
+        if (!calculateTrajectory(readings, raw[car], carName + " raw", rawFallbacks) ||
+            !calculateTrajectory(filtered, ema[car], carName + " EMA-1", emaFallbacks) ||
+            !calculateTrajectory(filtered3, ema3[car], carName + " EMA-3", ema3Fallbacks))
             return 1;
 
         std::string output = "trajectory_D4" + std::to_string(car + 1) + ".csv";
@@ -215,6 +218,9 @@ int main()
         }
         std::cout << filenames[car] << ": " << readings.size()
                   << " measurements processed -> " << output << '\n';
+        std::cout << "Seven-region fallback counts (raw/EMA-1/EMA-3): "
+                  << rawFallbacks << "/" << emaFallbacks << "/" << ema3Fallbacks
+                  << '\n';
     }
 
     writeSvg("trajectories_no_filter.svg", raw, raw, ema, ema3, "Траектории без фильтрации");
