@@ -279,7 +279,7 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
     std::vector<std::size_t> minima;
     for (std::size_t i = 0; i < points.size(); ++i)
         if (points[i].classification == 1) minima.push_back(i);
-    if (minima.size() < 2) return false;
+    if (minima.empty()) return false;
 
     double scale = std::max(d[0], std::max(d[1], d[2]));
     bool found = false;
@@ -329,16 +329,35 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
             if (da < distA) { distA = da; minA = k; }
             if (db < distB) { distB = db; minB = k; }
         }
-        if (minA == minima.size() || minB == minima.size() || minA == minB ||
+        if (minA == minima.size() || minB == minima.size() ||
             distA > 1e-3 * (1.0 + scale) || distB > 1e-3 * (1.0 + scale))
             continue;
 
         if (points[s].value >= bestSaddleValue) continue;
         std::vector<Vec2> candidate;
-        for (std::size_t i = branchA.size(); i > 0; --i)
-            candidate.push_back(branchA[i - 1]);
-        for (std::size_t i = 0; i < branchB.size(); ++i)
-            candidate.push_back(branchB[i]);
+        if (minA != minB)
+        {
+            // Two distinct minima: join both descending branches through the
+            // saddle to form the full open minimum-to-minimum curve.
+            for (std::size_t i = branchA.size(); i > 0; --i)
+                candidate.push_back(branchA[i - 1]);
+            candidate.push_back(saddle);
+            for (std::size_t i = 0; i < branchB.size(); ++i)
+                candidate.push_back(branchB[i]);
+            bestUsesSingleMinimum = false;
+        }
+        else
+        {
+            // Both branches return to the same minimum. Keep the longer branch
+            // as an open minimum-to-saddle curve instead of closing it back
+            // onto the minimum.
+            const std::vector<Vec2>& branch =
+                branchA.size() >= branchB.size() ? branchA : branchB;
+            for (std::size_t i = branch.size(); i > 0; --i)
+                candidate.push_back(branch[i - 1]);
+            candidate.push_back(saddle);
+            bestUsesSingleMinimum = true;
+        }
         bestCurve.swap(candidate);
         bestMinimumA = minima[minA];
         bestMinimumB = minima[minB];
@@ -347,30 +366,57 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
     }
     if (!found || bestCurve.size() < 3) return false;
 
-    // Inverse-objective weights bias the target toward the more accurate
-    // minimum; projection onto the connecting curve keeps the result on it.
-    double weightedX = 0.0, weightedY = 0.0, weightSum = 0.0;
-    const std::size_t selectedMinima[2] = {bestMinimumA, bestMinimumB};
-    for (int i = 0; i < 2; ++i)
-    {
-        const StationaryPoint2D& m = points[selectedMinima[i]];
-        const double weight = 1.0 / (m.value + 1e-9);
-        weightedX += weight * m.x;
-        weightedY += weight * m.y;
-        weightSum += weight;
-    }
-    const Vec2 target = Vec2{weightedX / weightSum, weightedY / weightSum};
-    double bestDistance = std::numeric_limits<double>::infinity();
     Vec2 bestProjection = bestCurve[0];
-    for (std::size_t i = 1; i < bestCurve.size(); ++i)
+    if (bestUsesSingleMinimum)
     {
-        Vec2 projection;
-        const double distance = segmentDistanceSquared(target, bestCurve[i - 1],
-                                                        bestCurve[i], projection);
-        if (distance < bestDistance)
+        // With only one distinct minimum, the open curve ends at the saddle.
+        // Choose its arc-length midpoint rather than returning the minimum.
+        double totalLength = 0.0;
+        for (std::size_t i = 1; i < bestCurve.size(); ++i)
+            totalLength += norm(Vec2{bestCurve[i].x - bestCurve[i - 1].x,
+                                     bestCurve[i].y - bestCurve[i - 1].y});
+        double remaining = 0.5 * totalLength;
+        for (std::size_t i = 1; i < bestCurve.size(); ++i)
         {
-            bestDistance = distance;
-            bestProjection = projection;
+            const Vec2 delta = Vec2{bestCurve[i].x - bestCurve[i - 1].x,
+                                    bestCurve[i].y - bestCurve[i - 1].y};
+            const double length = norm(delta);
+            if (remaining <= length && length > 1e-15)
+            {
+                const double t = remaining / length;
+                bestProjection = Vec2{bestCurve[i - 1].x + t * delta.x,
+                                      bestCurve[i - 1].y + t * delta.y};
+                break;
+            }
+            remaining -= length;
+        }
+    }
+    else
+    {
+        // Inverse-objective weights bias the target toward the more accurate
+        // minimum; projection onto the open curve keeps the result on it.
+        double weightedX = 0.0, weightedY = 0.0, weightSum = 0.0;
+        const std::size_t selectedMinima[2] = {bestMinimumA, bestMinimumB};
+        for (int i = 0; i < 2; ++i)
+        {
+            const StationaryPoint2D& m = points[selectedMinima[i]];
+            const double weight = 1.0 / (m.value + 1e-9);
+            weightedX += weight * m.x;
+            weightedY += weight * m.y;
+            weightSum += weight;
+        }
+        const Vec2 target = Vec2{weightedX / weightSum, weightedY / weightSum};
+        double bestDistance = std::numeric_limits<double>::infinity();
+        for (std::size_t i = 1; i < bestCurve.size(); ++i)
+        {
+            Vec2 projection;
+            const double distance = segmentDistanceSquared(target, bestCurve[i - 1],
+                                                            bestCurve[i], projection);
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                bestProjection = projection;
+            }
         }
     }
     selected = CurvePoint2D{bestProjection.x, bestProjection.y};
