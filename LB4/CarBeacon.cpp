@@ -1,5 +1,5 @@
 #include "CarBeacon.h"
-#include "CoordinateSearch.h"
+#include "StationaryPoints.h"
 
 #include <cmath>
 #include <iostream>
@@ -46,7 +46,12 @@ bool Car::calculateCoordinates()
         if (!std::isfinite(distances[i]) || distances[i] <= 0.0)
             return false;
     }
-    return coordinateSearch(bx, by, distances, coordinateX, coordinateY);
+    CurvePoint2D central;
+    if (!stationaryTracker.findCentralCurvePoint(bx, by, distances, central))
+        return false;
+    coordinateX = central.x;
+    coordinateY = central.y;
+    return true;
 }
 double Car::getX() const { return coordinateX; }
 double Car::getY() const { return coordinateY; }
