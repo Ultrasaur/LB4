@@ -493,8 +493,12 @@ bool findStationaryPointsSevenRegion(const double bx[3], const double by[3],
         Vec2 stationary;
         if(!solveFromSeed(Vec2{seeds[i].x,seeds[i].y},bx,by,d,scale,stationary))continue;
         ++stats.convergedSeeds;
-        const int finalMask=circleRegionMask(stationary.x,stationary.y,
-            (const RegionCircle[3]){{bx[0],by[0],d[0]},{bx[1],by[1],d[1]},{bx[2],by[2],d[2]}});
+        const RegionCircle circles[3] = {
+            RegionCircle{bx[0],by[0],d[0]},
+            RegionCircle{bx[1],by[1],d[1]},
+            RegionCircle{bx[2],by[2],d[2]}
+        };
+        const int finalMask=circleRegionMask(stationary.x,stationary.y,circles);
         if(finalMask!=seeds[i].mask)++stats.convergedOutsideStartRegion;
         addUnique(points,stationary,bx,by,d,scale);
     }
