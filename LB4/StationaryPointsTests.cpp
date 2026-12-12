@@ -52,5 +52,23 @@ int main()
 
     std::cout << "central point: " << central.x << "; " << central.y
               << " (curve points: " << curve.size() << ")\n";
+
+    // Verify sequential tracking across a changed measurement geometry.
+    StationaryPointTracker tracker;
+    CurvePoint2D tracked;
+    if (!tracker.findCentralCurvePoint(bx, by, distances, tracked))
+    {
+        std::cerr << "Tracker failed on its initial sample\n";
+        return 5;
+    }
+    const double nextDistances[3] = {
+        31.4495958555067, 13.6389256653111, 31.2009537081907
+    };
+    if (!tracker.findCentralCurvePoint(bx, by, nextDistances, tracked))
+    {
+        std::cerr << "Tracker failed on the second D41 sample\n";
+        return 6;
+    }
+    std::cout << "tracker second sample: " << tracked.x << "; " << tracked.y << '\\n';
     return 0;
 }
