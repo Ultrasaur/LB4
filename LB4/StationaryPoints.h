@@ -36,6 +36,21 @@ bool findStationaryPoints(const double beaconX[3],
                           std::vector<StationaryPoint2D>& points,
                           const std::vector<StationaryPoint2D>& previous);
 
+struct SevenRegionSearchStats
+{
+    int nonEmptyRegions;
+    int convergedSeeds;
+    int convergedOutsideStartRegion;
+};
+
+// Experimental alternative: runs the same damped grad(F)=0 solver from one
+// geometric seed in each non-empty bounded circle-arrangement region.
+bool findStationaryPointsSevenRegion(const double beaconX[3],
+                                     const double beaconY[3],
+                                     const double distances[3],
+                                     std::vector<StationaryPoint2D>& points,
+                                     SevenRegionSearchStats& stats);
+
 // If exactly one local minimum is found, returns that minimum.
 // If several minima are found, traces open curves whose saddle branches
 // connect distinct minima. For each minimum, F is the sum of squared range
