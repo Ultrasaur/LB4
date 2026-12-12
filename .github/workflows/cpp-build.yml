@@ -25,3 +25,16 @@ jobs:
       - name: Run on the three supplied datasets
         working-directory: LB4
         run: ./lb4
+      - name: Upload trajectory results
+        uses: actions/upload-artifact@v4
+        with:
+          name: trajectory-results
+          path: |
+            LB4/trajectory_D41.csv
+            LB4/trajectory_D42.csv
+            LB4/trajectory_D43.csv
+            LB4/trajectories_no_filter.svg
+            LB4/trajectories_ema1.svg
+            LB4/trajectories_ema3.svg
+          if-no-files-found: error
+          retention-days: 14
