@@ -330,6 +330,74 @@ std::vector<RegionSeed> buildSevenRegionSeeds(const double bx[3], const double b
     return result;
 }
 
+
+bool segmentStaysInRegion(Vec2 from, Vec2 to, const RegionCircle circles[3], int mask)
+{
+    const Vec2 step=Vec2{to.x-from.x,to.y-from.y};
+    const double step2=step.x*step.x+step.y*step.y;
+    for(int i=0;i<3;++i){
+        const Vec2 q=Vec2{from.x-circles[i].x,from.y-circles[i].y};
+        const double radius2=circles[i].r*circles[i].r;
+        if(mask&(1<<i)){
+            const Vec2 end=Vec2{to.x-circles[i].x,to.y-circles[i].y};
+            if(end.x*end.x+end.y*end.y>=radius2)return false;
+        }else{
+            double t=0.0;
+            if(step2>1e-24)t=std::max(0.0,std::min(1.0,-(q.x*step.x+q.y*step.y)/step2));
+            const double cx=q.x+t*step.x,cy=q.y+t*step.y;
+            if(cx*cx+cy*cy<=radius2)return false;
+        }
+    }
+    return true;
+}
+
+bool solveFromSeedWithinRegion(Vec2 seed, const double bx[3], const double by[3],
+                               const double d[3], double scale, int regionMask,
+                               Vec2& answer, bool& boundaryBlocked)
+{
+    const RegionCircle circles[3]={
+        RegionCircle{bx[0],by[0],d[0]},RegionCircle{bx[1],by[1],d[1]},
+        RegionCircle{bx[2],by[2],d[2]}
+    };
+    boundaryBlocked=false;
+    if(circleRegionMask(seed.x,seed.y,circles)!=regionMask)return false;
+    Vec2 p=seed;
+    Evaluation e;
+    if(!evaluate(p,bx,by,d,e))return false;
+    double lambda=1e-6;
+    const double tolerance=1e-8*(1.0+scale);
+    for(int iteration=0;iteration<250;++iteration){
+        const double gnorm=norm(e.gradient);
+        if(gnorm<=tolerance){answer=p;return true;}
+        const double a=e.h00*e.h00+e.h01*e.h01+lambda;
+        const double b=e.h01*(e.h00+e.h11);
+        const double cc=e.h01*e.h01+e.h11*e.h11+lambda;
+        const double rhs0=-(e.h00*e.gradient.x+e.h01*e.gradient.y);
+        const double rhs1=-(e.h01*e.gradient.x+e.h11*e.gradient.y);
+        const double det=a*cc-b*b;
+        if(!std::isfinite(det)||std::fabs(det)<1e-24){
+            lambda*=10.0;if(lambda>1e12)return false;continue;
+        }
+        const Vec2 step=Vec2{(rhs0*cc-b*rhs1)/det,(a*rhs1-b*rhs0)/det};
+        if(!std::isfinite(step.x)||!std::isfinite(step.y))return false;
+        bool accepted=false;
+        for(int backtrack=0;backtrack<18;++backtrack){
+            const double factor=std::ldexp(1.0,-backtrack);
+            const Vec2 candidate=Vec2{p.x+factor*step.x,p.y+factor*step.y};
+            if(!segmentStaysInRegion(p,candidate,circles,regionMask)){
+                boundaryBlocked=true;continue;
+            }
+            Evaluation next;
+            if(evaluate(candidate,bx,by,d,next)&&norm(next.gradient)<gnorm){
+                p=candidate;e=next;lambda=std::max(1e-12,lambda*0.3);accepted=true;break;
+            }
+        }
+        if(!accepted){lambda*=10.0;if(lambda>1e12)return false;}
+    }
+    if(evaluate(p,bx,by,d,e)&&norm(e.gradient)<=10.0*tolerance){answer=p;return true;}
+    return false;
+}
+
 static bool buildCentralCurvePoint(const double bx[3], const double by[3],
                                   const double d[3], CurvePoint2D& selected,
                                   std::vector<CurvePoint2D>* outputCurve,
@@ -509,6 +577,40 @@ bool findStationaryPointsSevenRegion(const double bx[3], const double by[3],
     });
     return !points.empty();
 }
+
+
+bool findStationaryPointsSevenRegionConstrained(
+    const double bx[3], const double by[3], const double d[3],
+    std::vector<StationaryPoint2D>& points, SevenRegionSearchStats& stats)
+{
+    points.clear();
+    stats=SevenRegionSearchStats{0,0,0,0};
+    double maxDistance=0.0;
+    for(int i=0;i<3;++i){
+        if(!std::isfinite(bx[i])||!std::isfinite(by[i])||!std::isfinite(d[i])||d[i]<=0.0)return false;
+        maxDistance=std::max(maxDistance,d[i]);
+    }
+    const double scale=std::max(1.0,maxDistance);
+    const std::vector<RegionSeed> seeds=buildSevenRegionSeeds(bx,by,d);
+    stats.nonEmptyRegions=static_cast<int>(seeds.size());
+    for(std::size_t i=0;i<seeds.size();++i){
+        Vec2 stationary;bool blocked=false;
+        if(!solveFromSeedWithinRegion(Vec2{seeds[i].x,seeds[i].y},bx,by,d,
+                                      scale,seeds[i].mask,stationary,blocked)){
+            if(blocked)++stats.blockedAtRegionBoundary;
+            continue;
+        }
+        ++stats.convergedSeeds;
+        addUnique(points,stationary,bx,by,d,scale);
+    }
+    std::sort(points.begin(),points.end(),[](const StationaryPoint2D& a,const StationaryPoint2D& b){
+        if(a.value!=b.value)return a.value<b.value;
+        if(a.x!=b.x)return a.x<b.x;
+        return a.y<b.y;
+    });
+    return !points.empty();
+}
+
 
 bool findCentralCurvePoint(const double bx[3], const double by[3],
                            const double d[3], CurvePoint2D& selected,
