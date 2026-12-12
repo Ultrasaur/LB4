@@ -67,17 +67,11 @@ static bool readCSV(const std::string& filename,
     return !readings.empty();
 }
 
-static std::vector<double> getColumn(
-    const std::vector<std::array<double, 3> >& readings, int column)
-{
-    std::vector<double> result;
-    for (std::size_t i = 0; i < readings.size(); ++i)
-        result.push_back(readings[i][column]);
-    return result;
-}
 
 static bool calculateTrajectory(const std::vector<std::array<double, 3> >& readings,
-                                Trajectory& trajectory)
+                                Trajectory& trajectory,
+                                const std::string& seriesName,
+                                int& fallbackCount)
 {
     Car car;
     car.setBeacon(0, Beacon("Lirien", 1.0, 2.0, 0.0));
@@ -94,13 +88,42 @@ static bool calculateTrajectory(const std::vector<std::array<double, 3> >& readi
 
         if (!car.calculateCoordinates())
         {
-            std::cerr << "Coordinate calculation failed at step "
-                      << (i + 1) << '\n';
+            std::cerr << "Central-curve calculation failed for " << seriesName
+                      << " at step " << (i + 1) << '\n';
             return false;
         }
         trajectory.push_back(Point{car.getX(), car.getY()});
     }
+    fallbackCount = car.getFallbackCount();
     return true;
+}
+
+
+static Trajectory filterCoordinateTrajectory(const Trajectory& input,
+                                             double alpha,
+                                             bool thirdOrder)
+{
+    std::vector<double> x, y;
+    x.reserve(input.size());
+    y.reserve(input.size());
+    for (std::size_t i = 0; i < input.size(); ++i)
+    {
+        x.push_back(input[i].x);
+        y.push_back(input[i].y);
+    }
+
+    const std::vector<double> filteredX = thirdOrder
+        ? thirdOrderExponentialMovingAverage(x, alpha)
+        : exponentialMovingAverage(x, alpha);
+    const std::vector<double> filteredY = thirdOrder
+        ? thirdOrderExponentialMovingAverage(y, alpha)
+        : exponentialMovingAverage(y, alpha);
+
+    Trajectory result;
+    result.reserve(input.size());
+    for (std::size_t i = 0; i < input.size(); ++i)
+        result.push_back(Point{filteredX[i], filteredY[i]});
+    return result;
 }
 
 static bool saveTrajectory(const std::string& filename,
@@ -186,24 +209,16 @@ int main()
             return 1;
         }
 
-        std::vector<std::array<double, 3> > filtered(readings.size());
-        std::vector<std::array<double, 3> > filtered3(readings.size());
-        for (int station = 0; station < 3; ++station)
-        {
-            std::vector<double> signal = getColumn(readings, station);
-            std::vector<double> first = exponentialMovingAverage(signal, alpha);
-            std::vector<double> third = thirdOrderExponentialMovingAverage(signal, alpha);
-            for (std::size_t i = 0; i < readings.size(); ++i)
-            {
-                filtered[i][station] = first[i];
-                filtered3[i][station] = third[i];
-            }
-        }
+        const std::string carName = "D4" + std::to_string(car + 1);
+        int fallbackCount = 0;
 
-        if (!calculateTrajectory(readings, raw[car]) ||
-            !calculateTrajectory(filtered, ema[car]) ||
-            !calculateTrajectory(filtered3, ema3[car]))
+        // Solve each original distance triple exactly once. The resulting
+        // coordinate sequence is the input to both EMA variants.
+        if (!calculateTrajectory(readings, raw[car], carName, fallbackCount))
             return 1;
+
+        ema[car] = filterCoordinateTrajectory(raw[car], alpha, false);
+        ema3[car] = filterCoordinateTrajectory(raw[car], alpha, true);
 
         std::string output = "trajectory_D4" + std::to_string(car + 1) + ".csv";
         if (!saveTrajectory(output, raw[car], ema[car], ema3[car]))
@@ -213,6 +228,8 @@ int main()
         }
         std::cout << filenames[car] << ": " << readings.size()
                   << " measurements processed -> " << output << '\n';
+        std::cout << "Newton minimum fallback count: "
+                  << fallbackCount << " / " << readings.size() << '\n';
     }
 
     writeSvg("trajectories_no_filter.svg", raw, raw, ema, ema3, "Траектории без фильтрации");

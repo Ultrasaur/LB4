@@ -1,4 +1,5 @@
 #include "CarBeacon.h"
+#include "StationaryPoints.h"
 #include "CoordinateSearch.h"
 
 #include <cmath>
@@ -13,7 +14,7 @@ double Beacon::getX() const { return coordinate[0]; }
 double Beacon::getY() const { return coordinate[1]; }
 double Beacon::getDistance() const { return measuredDistance; }
 
-Car::Car() : coordinateX(20.0), coordinateY(15.0)
+Car::Car() : coordinateX(20.0), coordinateY(15.0), fallbackCount(0)
 {
     for (int i = 0; i < 3; ++i) beaconIsSet[i] = false;
 }
@@ -46,10 +47,24 @@ bool Car::calculateCoordinates()
         if (!std::isfinite(distances[i]) || distances[i] <= 0.0)
             return false;
     }
-    return coordinateSearch(bx, by, distances, coordinateX, coordinateY);
+    CurvePoint2D central;
+    if (stationaryTracker.findCentralCurvePoint(bx, by, distances, central))
+    {
+        coordinateX = central.x;
+        coordinateY = central.y;
+        return true;
+    }
+
+    // If the selected saddle cannot define a central curve, use the same
+    // multi-start Newton solver and return the lowest-error local minimum.
+    if (!newtonMinimumSearch(bx, by, distances, coordinateX, coordinateY))
+        return false;
+    ++fallbackCount;
+    return true;
 }
 double Car::getX() const { return coordinateX; }
 double Car::getY() const { return coordinateY; }
+int Car::getFallbackCount() const { return fallbackCount; }
 void Car::printMessage(const std::string& message) const
 {
     std::cout << message << std::endl;

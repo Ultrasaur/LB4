@@ -1,0 +1,41 @@
+name: C++ build and smoke test
+
+on:
+  push:
+    branches: [master, "feature/**"]
+  pull_request:
+    branches: [master]
+
+jobs:
+  build-and-smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          g++ -std=c++11 -O2 -Wall -Wextra -pedantic \
+            LB4/main.cpp LB4/CarBeacon.cpp LB4/CoordinateSearch.cpp \
+            LB4/NonlinearEquation.cpp LB4/Filter.cpp LB4/StationaryPoints.cpp -o LB4/lb4
+      - name: Run stationary-point regression test
+        run: |
+          g++ -std=c++11 -O2 -Wall -Wextra -pedantic \
+            LB4/StationaryPointsTests.cpp LB4/StationaryPoints.cpp \
+            LB4/CoordinateSearch.cpp LB4/NonlinearEquation.cpp \
+            -o LB4/stationary-tests
+          ./LB4/stationary-tests
+      - name: Run on the three supplied datasets
+        working-directory: LB4
+        run: ./lb4
+      - name: Upload trajectory results
+        uses: actions/upload-artifact@v4
+        with:
+          name: trajectory-results
+          path: |
+            LB4/trajectory_D41.csv
+            LB4/trajectory_D42.csv
+            LB4/trajectory_D43.csv
+            LB4/trajectories_no_filter.svg
+            LB4/trajectories_ema1.svg
+            LB4/trajectories_ema3.svg
+          if-no-files-found: error
+          retention-days: 14
