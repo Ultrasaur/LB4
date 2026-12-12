@@ -361,8 +361,8 @@ static bool buildCentralCurvePoint(const double bx[3], const double by[3],
     // This deliberately uses F (not sqrt(F)): the objective is the error
     // measure used throughout the minimization and in the agreed heuristic.
     // Normalize implicitly when forming the weighted coordinate mean.
-    // Project that target onto every constructed open curve and retain the
-    // nearest projection, so the selected point remains on a valid curve.
+    // Project that target onto the single open curve built from the selected
+    // lowest-error saddle, so the selected point remains on that curve.
     double weightedX = 0.0, weightedY = 0.0, weightSum = 0.0;
     for (std::size_t i = 0; i < minima.size(); ++i)
     {
