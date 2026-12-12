@@ -15,7 +15,13 @@ jobs:
         run: |
           g++ -std=c++11 -O2 -Wall -Wextra -pedantic \
             LB4/main.cpp LB4/CarBeacon.cpp LB4/CoordinateSearch.cpp \
-            LB4/NonlinearEquation.cpp LB4/Filter.cpp -o LB4/lb4
+            LB4/NonlinearEquation.cpp LB4/Filter.cpp LB4/StationaryPoints.cpp -o LB4/lb4
+      - name: Run stationary-point regression test
+        run: |
+          g++ -std=c++11 -O2 -Wall -Wextra -pedantic \\
+            LB4/StationaryPointsTests.cpp LB4/StationaryPoints.cpp \\
+            -o LB4/stationary-tests
+          ./LB4/stationary-tests
       - name: Run on the three supplied datasets
         working-directory: LB4
         run: ./lb4
