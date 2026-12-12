@@ -55,10 +55,9 @@ bool Car::calculateCoordinates()
         return true;
     }
 
-    // Explicit fallback agreed for samples whose stationary-point topology
-    // does not yield a reliable open central curve: use the seven-region
-    // minimum search rather than silently dropping the measurement.
-    if (!coordinateSearch(bx, by, distances, coordinateX, coordinateY))
+    // If the selected saddle cannot define a central curve, use the same
+    // multi-start Newton solver and return the lowest-error local minimum.
+    if (!newtonMinimumSearch(bx, by, distances, coordinateX, coordinateY))
         return false;
     ++fallbackCount;
     return true;
