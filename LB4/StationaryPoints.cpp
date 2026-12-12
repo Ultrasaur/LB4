@@ -548,7 +548,7 @@ bool findStationaryPointsSevenRegion(const double bx[3], const double by[3],
                                      SevenRegionSearchStats& stats)
 {
     points.clear();
-    stats=SevenRegionSearchStats{0,0,0};
+    stats=SevenRegionSearchStats{0,0,0,0};
     double maxDistance=0.0;
     for(int i=0;i<3;++i){
         if(!std::isfinite(bx[i])||!std::isfinite(by[i])||!std::isfinite(d[i])||d[i]<=0.0)return false;
