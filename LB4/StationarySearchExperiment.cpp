@@ -29,7 +29,7 @@ static bool readMeasurements(const std::string& path,
             std::size_t first=0;while(first<field.size()&&std::isspace(static_cast<unsigned char>(field[first])))++first;
             field=field.substr(first);
             char* end=0; row[i]=std::strtod(field.c_str(),&end);
-            if(end==field.c_str()||*end!='\\0'||!std::isfinite(row[i]))return false;
+            if(end==field.c_str()||*end!='\0'||!std::isfinite(row[i]))return false;
         }
         if(std::getline(ss,field,';'))return false;
         rows.push_back(row);
